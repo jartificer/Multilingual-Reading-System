@@ -1,0 +1,59 @@
+{
+  "manifest_version": 2,
+  "name": "Polyglot Reader",
+  "version": "2.3.2",
+  "description": "Read any page, YouTube or Netflix in another language: tap words for inline translations (on device), offline dictionaries, flashcards.",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "polyglot-reader@jartificer",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "120.0"
+    }
+  },
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "storage",
+    "unlimitedStorage",
+    "contextMenus",
+    "webRequest",
+    "webRequestBlocking",
+    "*://*.youtube.com/*",
+    "*://*.youtube-nocookie.com/*",
+    "https://translate.googleapis.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://translate.google.com/*",
+    "https://firefox.settings.services.mozilla.com/*",
+    "https://firefox-settings-attachments.cdn.mozilla.net/*"
+  ],
+  "background": {
+    "scripts": [
+      "lib/kuromoji/kuromoji.js",
+      "lib/pinyin-pro.js",
+      "lib/fzstd.js",
+      "bg-engine.js",
+      "bg-core.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "Polyglot Reader: reading mode on/off",
+    "default_icon": "icons/icon.svg"
+  },
+  "optional_permissions": [
+    "<all_urls>"
+  ],
+  "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+}

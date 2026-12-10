@@ -1,0 +1,167 @@
+'use strict';
+/* On-device translation with the engine and language models Firefox Translations uses.
+   The engine (lib/bergamot/bergamot-translator.wasm, Firefox's bergamot-translator v0.6.0, engine 4.0,
+   unpacked from Mozilla's Remote Settings record ce71828c-5e7a-4024-8f18-03064bf0b9f0, SHA-256
+   f38ef807636a7c994afedaab7ff8ffe0d590d21897f05139f747b80fd7bbe926) is shipped inside the add-on.
+   Language models are data: like Firefox, the add-on reads Mozilla's public Remote Settings collection,
+   downloads each model once per language pair, checks it against Mozilla's published SHA-256 hashes,
+   and keeps it in the add-on's own storage. Text never leaves the device. */
+
+const RS_ROOT = 'https://firefox.settings.services.mozilla.com/v1/';
+const RS_COLL = RS_ROOT + 'buckets/main/collections/';
+const MODELS_COLL = 'translations-models-v2';
+const MODEL_MAJOR_MIN = 3, MODEL_MAJOR_MAX = 3;   // models that the bundled engine (4.x) runs, as in Firefox's TranslationsParent
+const PIVOT = 'en';
+const ALIASES = { zh: ['zh', 'zh-Hans', 'zh-CN'], 'zh-TW': ['zh-Hant', 'zh-TW'], no: ['nb', 'no', 'nn'], tl: ['tl', 'fil'], he: ['he', 'iw'] };
+
+class NoModel extends Error {}
+
+/* ---- Mozilla-style version comparison (e.g. "3.0a1" < "3.0" < "3.1") ---- */
+function vparts(v) { return String(v).split('.').map(p => { const m = /^(\d*)([^\d]*)(\d*)(.*)$/.exec(p); return [+m[1] || 0, m[2], +m[3] || 0, m[4]] }) }
+function vcmp(a, b) {
+  const A = vparts(a), B = vparts(b), Z = [0, '', 0, ''];
+  for (let i = 0; i < Math.max(A.length, B.length); i++) {
+    const x = A[i] || Z, y = B[i] || Z;
+    if (x[0] !== y[0]) return x[0] - y[0];
+    for (const k of [1, 3]) if (x[k] !== y[k]) { if (!x[k]) return 1; if (!y[k]) return -1; return x[k] < y[k] ? -1 : 1 }
+    if (x[2] !== y[2]) return x[2] - y[2];
+  }
+  return 0;
+}
+const inMajor = (v, min, max) => vcmp(min + '.0a', v) <= 0 && vcmp((max + 1) + '.0a', v) > 0;
+
+/* ---- tiny evaluator for Remote Settings filter expressions (JEXL subset) ---- */
+const UA = navigator.userAgent;
+const ENV = {
+  'env.appinfo.OS': /Android/.test(UA) ? 'Android' : /Windows/.test(UA) ? 'WINNT' : /Mac OS X/.test(UA) ? 'Darwin' : 'Linux',
+  'env.channel': 'release', 'env.version': (UA.match(/Firefox\/([\d.]+)/) || [, '140.0'])[1], 'env.locale': navigator.language,
+};
+function evalFilter(src) {
+  const toks = []; const re = /\s*(?:(\d+(?:\.\d+)*)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|(==|!=|<=|>=|&&|\|\||[<>!()\[\],|])|([A-Za-z_][\w.]*))/y;
+  let m; re.lastIndex = 0; while (re.lastIndex < src.length && (m = re.exec(src))) { if (m[1]) toks.push({ v: m[1] }); else if (m[2]) toks.push({ v: m[2].slice(1, -1) }); else if (m[3]) toks.push({ o: m[3] }); else if (m[4]) toks.push({ id: m[4] }) }
+  if (src.slice(re.lastIndex).trim()) throw Error('filter');
+  let i = 0; const peek = () => toks[i], take = o => { if (toks[i] && toks[i].o === o) { i++; return true } return false };
+  const or = () => { let l = and(); while (take('||')) { const r = and(); l = l || r } return l };
+  const and = () => { let l = not(); while (take('&&')) { const r = not(); l = l && r } return l };
+  const not = () => take('!') ? !not() : cmp();
+  const cmp = () => { const l = post(); const t = peek();
+    if (t && t.o && ['==', '!=', '<', '>', '<=', '>='].includes(t.o)) { i++; const r = post();
+      return t.o === '==' ? l == r : t.o === '!=' ? l != r : t.o === '<' ? l < r : t.o === '>' ? l > r : t.o === '<=' ? l <= r : l >= r }
+    if (t && t.id === 'in') { i++; const r = post(); return Array.isArray(r) ? r.includes(l) : String(r).includes(l) }
+    return l };
+  const post = () => { let v = prim();
+    while (take('|')) { const f = toks[i++]; if (!f || !f.id) throw Error('filter'); const args = [];
+      if (take('(')) { if (!take(')')) { do args.push(or()); while (take(',')); if (!take(')')) throw Error('filter') } }
+      if (f.id === 'versionCompare') v = vcmp(v, args[0]); else throw Error('filter') }
+    return v };
+  const prim = () => { const t = toks[i++]; if (!t) throw Error('filter');
+    if (t.o === '(') { const v = or(); if (!take(')')) throw Error('filter'); return v }
+    if (t.o === '[') { const a = []; if (!take(']')) { do a.push(or()); while (take(',')); if (!take(']')) throw Error('filter') } return a }
+    if ('v' in t) return t.v;
+    if (t.id) { if (t.id === 'true') return true; if (t.id === 'false') return false; return ENV[t.id] }
+    throw Error('filter') };
+  const v = or(); if (i !== toks.length) throw Error('filter'); return !!v;
+}
+const passes = r => { if (!r.filter_expression) return true; try { return evalFilter(r.filter_expression) } catch (_) { return null } };
+
+/* ---- Remote Settings records (refreshed daily) ---- */
+const REC = {};
+async function records(coll) {
+  const memo = REC[coll]; if (memo && Date.now() - memo.at < 864e5) return memo.data;
+  try { const c = JSON.parse(localStorage.getItem('pr_rs_' + coll) || 'null'); if (c && Date.now() - c.at < 864e5) { REC[coll] = c; return c.data } } catch (_) {}
+  const r = await fetch(RS_COLL + coll + '/records', { credentials: 'omit' });
+  if (!r.ok) throw Error('could not get the list of language models (HTTP ' + r.status + ')');
+  const data = (await r.json()).data || []; REC[coll] = { at: Date.now(), data };
+  try { localStorage.setItem('pr_rs_' + coll, JSON.stringify(REC[coll])) } catch (_) {}
+  return data;
+}
+let ATT = null;
+async function attachmentBase() {
+  if (ATT) return ATT;
+  try { const j = await (await fetch(RS_ROOT, { credentials: 'omit' })).json(); ATT = j.capabilities.attachments.base_url } catch (_) { ATT = 'https://firefox-settings-attachments.cdn.mozilla.net/' }
+  if (!ATT.endsWith('/')) ATT += '/'; return ATT;
+}
+function pickPassing(list) { const ok = list.filter(r => passes(r) === true); return ok.length ? ok : list.filter(r => passes(r) === null) }
+
+/* newest complete set of files (model + vocabulary, optional shortlist) for one direction */
+async function pairFiles(src, tgt) {
+  const recs = await records(MODELS_COLL);
+  for (const s of ALIASES[src] || [src]) for (const t of ALIASES[tgt] || [tgt]) {
+    const cand = pickPassing(recs.filter(r => r.sourceLanguage === s && r.targetLanguage === t && !r.variant && inMajor(r.version, MODEL_MAJOR_MIN, MODEL_MAJOR_MAX)));
+    const byVer = new Map(); for (const r of cand) { if (!byVer.has(r.version)) byVer.set(r.version, {}); const g = byVer.get(r.version); if (!g[r.fileType] || vcmp(r.version, g[r.fileType].version) >= 0) g[r.fileType] = r }
+    for (const v of [...byVer.keys()].sort((a, b) => vcmp(b, a))) {
+      const g = byVer.get(v); if (g.model && (g.vocab || (g.srcvocab && g.trgvocab))) {
+        const files = {}; for (const k of ['model', 'lex', 'vocab', 'srcvocab', 'trgvocab']) if (g[k]) files[k] = g[k];
+        return { src: s, tgt: t, files };
+      }
+    }
+  }
+  return null;
+}
+
+/* ---- downloading, checking and caching files ---- */
+const fdb = () => new Promise((ok, no) => { const r = indexedDB.open('pr-models', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => ok(r.result); r.onerror = no });
+async function fget(k) { const db = await fdb(); return new Promise((ok, no) => { const q = db.transaction('f').objectStore('f').get(k); q.onsuccess = () => ok(q.result); q.onerror = no }) }
+async function fput(k, v) { const db = await fdb(); return new Promise((ok, no) => { const t = db.transaction('f', 'readwrite'); t.objectStore('f').put(v, k); t.oncomplete = () => ok(); t.onerror = no }) }
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const sha256 = async buf => hex(await crypto.subtle.digest('SHA-256', buf));
+const isZstd = u => u[0] === 0x28 && u[1] === 0xb5 && u[2] === 0x2f && u[3] === 0xfd;
+async function unzstd(buf) {
+  if (typeof DecompressionStream === 'function') { try { return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('zstd'))).arrayBuffer() } catch (_) {} }
+  const out = fzstd.decompress(new Uint8Array(buf)); return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+}
+const DL = new Map();
+function getFile(rec) {
+  const key = rec.id + ':' + (rec.decompressedHash || rec.attachment.hash);
+  if (!DL.has(key)) DL.set(key, (async () => {
+    const cached = await fget(key).catch(() => null); if (cached) return cached;
+    const r = await fetch((await attachmentBase()) + rec.attachment.location, { credentials: 'omit' });
+    if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')');
+    let buf = await r.arrayBuffer();
+    if (rec.attachment.hash && await sha256(buf) !== rec.attachment.hash) throw Error('downloaded file failed its integrity check');
+    if (isZstd(new Uint8Array(buf, 0, 4))) buf = await unzstd(buf);
+    if (rec.decompressedHash && await sha256(buf) !== rec.decompressedHash) throw Error('unpacked file failed its integrity check');
+    await fput(key, buf).catch(() => {});
+    return buf;
+  })().finally(() => DL.delete(key)));
+  return DL.get(key);
+}
+
+/* ---- the engine worker ---- */
+let W = null, WID = 0, WASM = null; const WP = new Map(), LOADED = new Map(), LOADING = new Map();
+function worker() {
+  if (W) return W;
+  W = new Worker('lib/bergamot/engine-worker.js');
+  W.onmessage = ({ data }) => { const p = WP.get(data.id); if (!p) return; WP.delete(data.id); if (data.ok) return p.res(data.out); p.rej(new Error(data.err)); if (/Aborted/.test(data.err)) resetEngine() };
+  W.onerror = e => { for (const p of WP.values()) p.rej(new Error(e.message || 'translation engine crashed')); resetEngine() };
+  return W;
+}
+/* after a crash the engine can't be reused: start a fresh one next time */
+function resetEngine() { try { W && W.terminate() } catch (_) {} for (const p of WP.values()) p.rej(new Error('translation engine restarted')); WP.clear(); W = null; WASM = null; LOADED.clear() }
+const call = (cmd, data, transfer) => new Promise((res, rej) => { const id = ++WID; WP.set(id, { res, rej }); worker().postMessage({ id, cmd, ...data }, transfer || []) });
+function ensureWasm() {
+  if (!WASM) WASM = (async () => { const r = await fetch('lib/bergamot/bergamot-translator.wasm'); if (!r.ok) throw Error('the bundled engine is missing'); const buf = await r.arrayBuffer(); await call('init', { wasm: buf }, [buf]) })().catch(e => { WASM = null; throw e });
+  return WASM;
+}
+async function ensurePair(sel) {
+  const key = sel.src + '>' + sel.tgt;
+  if (LOADED.has(key)) { LOADED.set(key, Date.now()); return key }
+  if (!LOADING.has(key)) LOADING.set(key, (async () => {
+    const buffers = {}; for (const [t, r] of Object.entries(sel.files)) buffers[t] = (await getFile(r)).slice(0);
+    await call('load', { key, src: sel.src, tgt: sel.tgt, buffers, modelName: sel.files.model.name }, Object.values(buffers));
+    LOADED.set(key, Date.now());
+    while (LOADED.size > 4) { const [old] = [...LOADED.entries()].sort((a, b) => a[1] - b[1])[0]; LOADED.delete(old); call('unload', { key: old }).catch(() => {}) }
+  })().finally(() => LOADING.delete(key)));
+  await LOADING.get(key); return key;
+}
+async function onDevice(q, s, t) {
+  if (s === t || !q.trim()) return q;
+  const direct = await pairFiles(s, t);
+  let sels;
+  if (direct) sels = [direct];
+  else if (s !== PIVOT && t !== PIVOT) { const a = await pairFiles(s, PIVOT), b = await pairFiles(PIVOT, t); if (a && b) sels = [a, b] }
+  if (!sels) throw new NoModel('no on-device model for ' + s + ' → ' + t);
+  await ensureWasm();
+  const keys = []; for (const sel of sels) keys.push(await ensurePair(sel));
+  return call('translate', { keys, text: q, src: s === 'zh-TW' ? 'zh' : s });
+}

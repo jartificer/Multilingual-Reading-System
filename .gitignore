@@ -1,0 +1,12 @@
+# built add-on packages
+*.xpi
+web-ext-artifacts/
+
+# temporary test pages
+_*.html
+
+# Python and OS clutter
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

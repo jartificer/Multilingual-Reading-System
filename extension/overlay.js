@@ -1,0 +1,557 @@
+/* Polyglot Reader: reading mode inside the page you are viewing.
+   Injected by the toolbar button (runs again to switch off). Every change made to the page is recorded
+   and undone in reverse order when reading mode is switched off. The value of the last expression
+   (true = on, false = off) is returned to the background script. */
+(() => {
+'use strict';
+if (globalThis.__PR) return globalThis.__PR.toggle();
+
+const X = globalThis.browser;
+const send = (type, data) => X.runtime.sendMessage({ type, ...(data || {}) });
+const FF = /Firefox\//.test(navigator.userAgent);
+const YT = /(^|\.)youtube\.com$/.test(location.hostname);
+const CODES = 'af sq am ar hy as ay az bm eu be bn bho bs bg ca ceb ny zh zh-TW co hr cs da dv doi nl en eo et ee tl fi fr fy gl ka de el gn gu ht ha haw he hi hmn hu is ig ilo id ga it ja jv kn kk km rw gom ko kri ku ckb ky lo la lv ln lt lg lb mk mai mg ms ml mt mi mr mni-Mtei lus mn my ne no or om ps fa pl pt pa qu ro ru sm sa gd nso sr st sn sd si sk sl so es su sw sv tg ta tt te th ti ts tr tk ak uk ur ug uz vi cy xh yi yo zu'.split(' ');
+const DN = (() => { try { return new Intl.DisplayNames(['en'], { type: 'language' }) } catch { return null } })();
+const lname = c => c === 'zh' ? 'Chinese (Simplified)' : c === 'zh-TW' ? 'Chinese (Traditional)' : (DN && (() => { try { return DN.of(c) } catch { return c } })()) || c;
+const LG = CODES.map(c => [c, lname(c)]).sort((a, b) => a[1].localeCompare(b[1], 'en'));
+const ENGINES = [['firefox', 'On device'], ['dict', 'Dictionary'], ['google', 'Google'], ['mymemory', 'MyMemory']];
+const AID_LANGS = new Set(['ja', 'zh', 'zh-TW', 'ko', 'ru', 'uk', 'be', 'bg', 'mk', 'sr', 'kk', 'ky', 'mn', 'tg', 'tt']);
+const hasL = s => /\p{L}/u.test(s);
+/* text we never touch, and text that is not part of the page's reading text */
+const IGN = 'pr-ui,pr-at,pr-tr,pr-tl,pr-captr,rt,script,style,noscript,template,textarea,input,select,option,button,[contenteditable=""],[contenteditable="true"],code,pre,kbd,samp,svg,math,iframe,video,audio,canvas';
+const EXCL = 'pr-at,pr-tr,pr-tl,pr-ui,pr-captr,rt,script,style,noscript,template';
+const LOW = 'nav,[role=navigation],[role=menu],[role=menubar],[role=tablist],[role=toolbar],footer,aside,[aria-hidden=true],label,button,.ytp-caption-window-container,.ytp-chrome-bottom,.ytp-chrome-top,.player-timedtext,[data-uia="controls-standard"]';
+
+let ON = false, S = {}, LANG = 'en', LANG_SET = false, J = [], ANNS = [], G = null, suppressUntil = 0, bypass = false;
+let io = null, mo = null, ui = null, bar = null, sheet = null, pop = null, selLayer = null, toastEl = null, popAnn = null, RD = null;
+let BLOCKS = new Set(), TRG = new Map(), AIDB = new WeakSet(), OURS = new WeakSet();
+
+/* ---------- change journal ---------- */
+function rec(grp, undo) { const e = { undo, done: false }; J.push(e); if (grp) grp.push(e); return e }
+function undoEntry(e) { if (e.done) return; e.done = true; try { e.undo() } catch (_) {} }
+function undoGroup(grp) { for (let i = grp.length - 1; i >= 0; i--) undoEntry(grp[i]); grp.length = 0 }
+function undoAll() { for (let i = J.length - 1; i >= 0; i--) undoEntry(J[i]); J = [] }
+function splitAt(n, off, grp) {
+  const b = n.splitText(off); OURS.add(b);
+  rec(grp, () => { if (n.isConnected && b.isConnected && n.nextSibling === b) { n.data += b.data; b.remove() } });
+  return b;
+}
+
+/* ---------- text helpers ---------- */
+const INL = /^(inline|ruby|contents)/;
+function blockOf(n) {
+  let e = n.nodeType === 1 ? n : n.parentElement;
+  while (e && e !== document.body && e !== document.documentElement) {
+    if (e.tagName !== 'PR-AG' && e.tagName !== 'PR-AB' && !INL.test(getComputedStyle(e).display)) return e;
+    e = e.parentElement;
+  }
+  return e || document.body;
+}
+function textNodes(root) {
+  const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement && n.parentElement.closest(EXCL) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  let n; while ((n = w.nextNode())) out.push(n); return out;
+}
+function ownText(blk) { const memo = new Map(); return textNodes(blk).filter(n => { const p = n.parentElement; if (!memo.has(p)) memo.set(p, blockOf(n) === blk); return memo.get(p) }) }
+const joinText = list => list.map(n => n.data).join('');
+function readable(frag) { frag.querySelectorAll('br').forEach(b => b.replaceWith(' ')); frag.querySelectorAll(EXCL).forEach(e => e.remove()); return frag.textContent.replace(/\s+/g, ' ').trim() }
+const elText = el => { const r = document.createRange(); r.selectNodeContents(el); return readable(r.cloneContents()) };
+function offsetIn(list, node, off) { let c = 0; for (const n of list) { if (n === node) return c + off; c += n.data.length } return -1 }
+function posIn(list, idx, end) {
+  let c = 0;
+  for (const n of list) { const l = n.data.length; if (end ? (idx > c && idx <= c + l) : (idx >= c && idx < c + l)) return { n, o: idx - c }; c += l }
+  if (!list.length) return null; const last = list[list.length - 1];
+  return end ? (idx <= 0 ? { n: list[0], o: 0 } : { n: last, o: last.data.length }) : { n: last, o: last.data.length };
+}
+const segCache = {};
+function segmenter(kind) { const k = LANG + kind; if (!(k in segCache)) { try { segCache[k] = new Intl.Segmenter(LANG === 'zh-TW' ? 'zh' : LANG, { granularity: kind }) } catch (_) { segCache[k] = null } } return segCache[k] }
+function words(t) { const sg = segmenter('word'); if (sg) return [...sg.segment(t)].map(x => ({ s: x.segment, i: x.index })); const o = []; t.replace(/\S+/g, (m, i) => o.push({ s: m, i })); return o }
+function sentences(t) {
+  const sg = segmenter('sentence'), out = [];
+  const add = (seg, i) => { const tr = seg.replace(/\s+$/, ''); if (hasL(tr)) out.push({ s: i, e: i + tr.length, text: tr.trim() }) };
+  if (sg) for (const x of sg.segment(t)) add(x.segment, x.index); else add(t, 0);
+  return out;
+}
+function sentenceOf(text, at) { for (const x of sentences(text)) if (at >= x.s && at <= x.e) return x.text; return text.trim().slice(0, 300) }
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); return c && { n: c.offsetNode, o: c.offset } }
+  if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r && { n: r.startContainer, o: r.startOffset } }
+  return null;
+}
+/* the word under a point, if the point really is on a word of readable text */
+function wordAt(x, y) {
+  const c = caretAt(x, y); if (!c || !c.n || c.n.nodeType !== 3) return null;
+  const n = c.n, el = n.parentElement; if (!el || el.closest(IGN)) return null;
+  for (const w of words(n.data)) {
+    if (!hasL(w.s) || c.o < w.i || c.o > w.i + w.s.length) continue;
+    const r = document.createRange(); r.setStart(n, w.i); r.setEnd(n, w.i + w.s.length);
+    for (const q of r.getClientRects()) if (x >= q.left - 2 && x <= q.right + 2 && y >= q.top - 2 && y <= q.bottom + 2) return { n, a: w.i, b: w.i + w.s.length };
+  }
+  return null;
+}
+const E = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e };
+function htmlToText(h) { return /<[a-z][^>]*>/i.test(h) ? new DOMParser().parseFromString(h.replace(/<br\s*\/?>/gi, '\n'), 'text/html').body.textContent : h }
+/* dictionary HTML is rebuilt from an allowlist of formatting tags (no attributes, no links or media) */
+const OKT = new Set('b i u em strong span div p br ul ol li sub sup small big font table tr td th tbody thead dl dt dd blockquote h1 h2 h3 h4 h5 h6'.split(' '));
+const BADT = /^(script|style|iframe|object|link|meta|audio|video|img|svg|embed|form|input|button|textarea|select|template|noscript|base|math)$/;
+function sanFrag(h) {
+  const d = new DOMParser().parseFromString(h, 'text/html'), f = document.createDocumentFragment();
+  const walk = (n, to) => { for (const c of n.childNodes) { if (c.nodeType === 3) to.append(c.textContent); else if (c.nodeType === 1) { const t = c.tagName.toLowerCase(); if (BADT.test(t)) continue; if (OKT.has(t)) { const e = document.createElement(t); walk(c, e); to.append(e) } else walk(c, to) } } };
+  walk(d.body, f); return f;
+}
+function toast(msg, ms) { if (!toastEl) return; toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { toastEl.hidden = true }, ms || 6000) }
+const okSaved = w => w && w.a && (w.tl || S.tl) === S.tl;
+const engFor = e => (e === 'dict' ? 'firefox' : e);
+
+/* ---------- annotations above words ---------- */
+function annIdx(a) {
+  const list = textNodes(a.blk), inner = textNodes(a.base); if (!inner.length) return [0, 0];
+  const s = offsetIn(list, inner[0], 0); return [s, s + joinText(inner).length];
+}
+function wrapRange(sn, so, en, eo, grp) {
+  if (eo < en.data.length) splitAt(en, eo, grp);
+  let start = sn; if (so > 0) { start = splitAt(sn, so, grp); if (en === sn) en = start }
+  const wrap = E('pr-ag'), at = E('pr-at'), base = E('pr-ab');
+  wrap.append(at, base); at.translate = false;
+  if (start.parentNode === en.parentNode) {
+    start.parentNode.insertBefore(wrap, start);
+    let cur = start; while (cur) { const nx = cur.nextSibling; base.append(cur); if (cur === en) break; cur = nx }
+  } else {
+    const r = document.createRange(); r.setStartBefore(start); r.setEndAfter(en);
+    const frag = r.extractContents(); r.insertNode(wrap); base.append(frag);
+  }
+  rec(grp, () => { if (!wrap.parentNode) return; const p = wrap.parentNode; while (base.firstChild) p.insertBefore(base.firstChild, wrap); wrap.remove() });
+  return { wrap, at, base };
+}
+function annotate(blk, s, e) {
+  if (e <= s) return null;
+  for (const a of ANNS.filter(a => a.blk === blk)) { const [as, ae] = annIdx(a); if (as < e && ae > s) removeAnn(a, true) }
+  const list = textNodes(blk), full = joinText(list);
+  const p0 = posIn(list, s, false), p1 = posIn(list, e, true); if (!p0 || !p1) return null;
+  const rg = document.createRange(); rg.setStart(p0.n, p0.o); rg.setEnd(p1.n, p1.o); const t = readable(rg.cloneContents());
+  if (!t || !hasL(t)) return null;
+  const grp = [], w = wrapRange(p0.n, p0.o, p1.n, p1.o, grp);
+  const x = E('span'), chip = E('b', null, '+'); chip.hidden = true; w.at.append(x, chip);
+  const b = '';
+  const a = { blk, grp, wrap: w.wrap, at: w.at, base: w.base, x, chip, t, b, eng: S.eng, kind: '', txt: '' };
+  ANNS.push(a); w.at._pr = a;
+  send('word', { op: 'add', lang: LANG, t, b, c: sentenceOf(full, s) }).catch(() => {});
+  loadAnn(a); refreshChips(blk);
+  return a;
+}
+function removeAnn(a, quiet) {
+  a.mo && a.mo.disconnect(); undoGroup(a.grp); ANNS = ANNS.filter(x => x !== a);
+  if (popAnn === a) closePop(); if (!quiet) refreshChips(a.blk);
+}
+function setTxt(a, txt, kind, title) {
+  a.txt = txt; a.kind = kind; const x = a.x; x.textContent = txt; x.classList.toggle('ld', kind === 'load');
+  x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl;
+}
+let slowHint = 0, noteShown = new Set();
+/* translation through the background (on-device engine, or an online one) */
+function translateText(eng, q) {
+  const p = send('tr', { eng: engFor(eng), q, sl: LANG, tl: S.tl });
+  if (engFor(eng) === 'firefox' && !slowHint) { const t = setTimeout(() => { if (!slowHint) { slowHint = 1; toast('Preparing on-device translation. The first time for each language pair this downloads Firefox’s language model (about 20–40 MB), then it works offline.', 9000) } }, 2500); p.finally(() => clearTimeout(t)).catch(() => {}) }
+  return p.then(r => { if (r && r.note && !noteShown.has(r.note)) { noteShown.add(r.note); toast(r.note + (r.via === 'none' ? ' Tap a translation to choose an online engine instead.' : '')) } return r });
+}
+async function loadAnn(a) {
+  const n = a.ln = (a.ln || 0) + 1;
+  if (!a.force) { const w = await send('word', { op: 'find', lang: LANG, t: a.t }).catch(() => null); if (n !== a.ln) return; if (okSaved(w)) return setTxt(a, w.a, 'saved') }
+  if (a.eng === 'dict') {
+    const r = await send('dict', { q: a.t, b: a.b }).catch(() => null); if (n !== a.ln) return;
+    const d = r && r.out[0] && r.out[0].defs[0];
+    if (d) { const plain = htmlToText(d).trim(); send('word', { op: 'def', lang: LANG, t: a.t, d: plain.slice(0, 400) }).catch(() => {}); setTxt(a, plain.split('\n')[0].slice(0, 60), 'dict') }
+    else setTxt(a, r && r.have ? '—' : 'no dictionary', 'dict');
+    return;
+  }
+  setTxt(a, '…', 'load');
+  try { const r = await translateText(a.eng, a.t); if (n !== a.ln) return;
+    if (r.via === 'none') return setTxt(a, 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
+    setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}) }
+  catch (e) { if (n === a.ln) setTxt(a, '⚠ ' + String(e && e.message || e).slice(0, 80), 'err') }
+}
+function neighbours(a) {
+  const list = textNodes(a.blk), full = joinText(list), [as, ae] = annIdx(a); let prev = null, next = null;
+  for (const b of ANNS) { if (b === a || b.blk !== a.blk) continue; const [bs, be] = annIdx(b);
+    if (be <= as && !hasL(full.slice(be, as))) prev = b; if (bs >= ae && !hasL(full.slice(ae, bs))) next = b }
+  return { prev, next };
+}
+function refreshChips(blk) { for (const a of ANNS) if (a.blk === blk) { const nx = neighbours(a).next; a.chip.hidden = !nx; a.chip.title = nx ? 'Combine with “' + nx.t + '”' : '' } }
+function combine(a, b) { const [as] = annIdx(a), [, be] = annIdx(b), blk = a.blk; removeAnn(a, true); removeAnn(b, true); const n = annotate(blk, as, be); if (n && pop && !pop.hidden) openDetail(n) }
+
+/* ---------- detail popup ---------- */
+function closePop() { if (pop) pop.hidden = true; popAnn = null }
+function placePop() {
+  if (!popAnn || pop.hidden) return; const r = popAnn.wrap.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+  let y = r.bottom + 6; if (y + h > innerHeight - 4) y = r.top - h - 6; y = Math.max(4, Math.min(y, innerHeight - h - 4));
+  pop.style.setProperty('left', Math.max(8, Math.min((r.left + r.right) / 2 - w / 2, innerWidth - w - 8)) + 'px', 'important');
+  pop.style.setProperty('top', y + 'px', 'important');
+}
+function openDetail(a) {
+  popAnn = a; pop.replaceChildren(); pop.hidden = false;
+  const head = E('div', 'pr-head'), btns = E('span'), sp = E('button', null, '🔊'), x = E('button', null, '×'), tabs = E('div', 'pr-tabs'), body = E('div', 'pr-body'), act = E('div', 'pr-act');
+  sp.title = 'Listen'; x.title = 'Close'; sp.onclick = () => speak(a.t); x.onclick = closePop;
+  head.append(E('span', null, a.t.length > 60 ? a.t.slice(0, 60) + '…' : a.t), btns); btns.append(sp, x);
+  const { prev, next } = neighbours(a);
+  for (const [q, lbl] of [[prev, 'Combine with previous'], [next, 'Combine with next']]) if (q) { const b = E('button', 'p', lbl + ' “' + (q.t.length > 20 ? q.t.slice(0, 20) + '…' : q.t) + '”'); b.onclick = () => q === prev ? combine(prev, a) : combine(a, next); act.append(b) }
+  const rm = E('button', null, 'Remove'); rm.onclick = () => removeAnn(a); act.append(rm);
+  let n = 0;
+  const run = async (k, pick) => {
+    const m = ++n; [...tabs.children].forEach(b => b.classList.toggle('a', b.dataset.k === k)); body.textContent = '…'; a.eng = k; a.force = 1;
+    if (pick && S.eng !== k) { S = { ...S, eng: k, engUser: true }; send('setSettings', { patch: { eng: k, engUser: true } }).then(v => { if (v) S = v }).catch(() => {}) }
+    if (k === 'dict') {
+      const r = await send('dict', { q: a.t, b: a.b }).catch(() => null); if (m !== n) return;
+      if (!r || !r.out.length) body.textContent = r && r.have ? 'No entry for “' + a.t + '” in your dictionaries.' : 'No dictionary yet. Add one in the reader page (Dictionaries).';
+      else body.replaceChildren(...r.out.map(e => { const d = E('div', 'pr-de'); d.append(E('small', null, e.name + ' · ' + e.word)); for (const s of e.defs) { const x = E('div', 'pr-def'); if (/<[a-z][^>]*>/i.test(s)) x.append(sanFrag(s)); else x.textContent = s; d.append(x) } return d }));
+      loadAnn(a);
+    } else { await loadAnn(a); if (m === n) body.textContent = a.kind === 'nomodel' ? a.x.title.replace(' Tap to choose another engine.', '') + ' Choose another engine above to translate it online.' : a.txt + (a.x.title ? '\n\n' + a.x.title : '') }
+    placePop();
+  };
+  for (const [k, nm] of ENGINES) { const b = E('button', null, nm); b.dataset.k = k; b.onclick = () => run(k, true); tabs.append(b) }
+  pop.append(head, tabs, body, act);
+  if (a.kind === 'saved') { body.textContent = a.txt; send('word', { op: 'find', lang: LANG, t: a.t }).then(w => { if (popAnn === a && w && w.d) body.append(E('div', 'pr-def', '\n' + w.d)); placePop() }).catch(() => {}) }
+  else run(a.eng);
+  placePop();
+}
+
+/* ---------- selection while dragging ---------- */
+function drawSel(blk, s, e) {
+  selLayer.replaceChildren(); const list = textNodes(blk), p0 = posIn(list, s, false), p1 = posIn(list, e, true); if (!p0 || !p1) return;
+  const r = document.createRange(); r.setStart(p0.n, p0.o); r.setEnd(p1.n, p1.o);
+  for (const q of r.getClientRects()) { const d = E('i'); for (const [k, v] of [['left', q.left], ['top', q.top], ['width', q.width], ['height', q.height]]) d.style.setProperty(k, v + 'px', 'important'); selLayer.append(d) }
+}
+const clearSel = () => selLayer && selLayer.replaceChildren();
+function gRange(g) { const list = textNodes(g.blk), a0 = offsetIn(list, g.w0.n, g.w0.a), b0 = offsetIn(list, g.w0.n, g.w0.b), a1 = offsetIn(list, g.w1.n, g.w1.a), b1 = offsetIn(list, g.w1.n, g.w1.b); return [Math.min(a0, a1), Math.max(b0, b1)] }
+const inCaptions = el => !!(el && el.closest && el.closest(SUBSEL));
+
+function onDown(e) {
+  if (!ON || !e.isTrusted || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.isPrimary) return;
+  const t = e.target; if (t.closest && t.closest('pr-ui')) return;
+  if (t.closest && t.closest('pr-at')) { e.stopPropagation(); return }
+  const w = wordAt(e.clientX, e.clientY) || subWordAt(e.clientX, e.clientY); if (!w) return;
+  e.stopPropagation();
+  const blk = blockOf(w.n), ag = w.n.parentElement.closest('pr-ag'), own = ag && ANNS.find(a => a.wrap === ag);
+  clearTimeout(G && G.timer);
+  const g = G = { blk, w0: w, w1: w, x: e.clientX, y: e.clientY, id: e.pointerId, mode: 0, t0: Date.now(), link: t.closest && t.closest('a[href]'), own, touch: e.pointerType !== 'mouse' };
+  const begin = () => { if (G === g) { g.mode = 1; const [s, en] = gRange(g); drawSel(blk, s, en) } };
+  if (!g.touch) begin(); else g.timer = setTimeout(begin, 170);
+}
+function onMove(e) {
+  const g = G; if (!g || e.pointerId !== g.id) return;
+  if (!g.mode) { if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) { clearTimeout(g.timer); G = null } return }
+  const w = wordAt(e.clientX, e.clientY) || subWordAt(e.clientX, e.clientY); if (!w || blockOf(w.n) !== g.blk) return;
+  if (w.n === g.w1.n && w.a === g.w1.a) return; g.w1 = w; const [s, en] = gRange(g); drawSel(g.blk, s, en);
+}
+function onUp(e) {
+  const g = G;
+  if (!g || e.pointerId !== g.id) { if (pop && !pop.hidden && !(e.target.closest && e.target.closest('pr-ui,pr-at'))) closePop(); return }
+  clearTimeout(g.timer); G = null; clearSel(); e.stopPropagation(); suppressUntil = Date.now() + 700;
+  const same = g.w1.n === g.w0.n && g.w1.a === g.w0.a;
+  if (same && g.link && Date.now() - g.t0 >= 550) { bypass = true; try { g.link.click() } finally { bypass = false } return }
+  if (same && g.own) { removeAnn(g.own); return }
+  if (inCaptions(g.blk)) { const v = document.querySelector('#movie_player video, [data-uia="player"] video, .watch-video video, video'); if (v && !v.paused) v.pause() }
+  const [s, en] = gRange(g); const a = annotate(g.blk, s, en);
+  if (!a) return;
+}
+function onClick(e) {
+  if (!ON || bypass) return;
+  if (!e.isTrusted && e.target.closest && e.target.closest('pr-at')) { e.preventDefault(); e.stopImmediatePropagation(); return }
+  const at = e.target.closest && e.target.closest('pr-at');
+  if (at && at._pr) { e.preventDefault(); e.stopImmediatePropagation(); const a = at._pr; if (e.target.tagName === 'B') { const nx = neighbours(a).next; if (nx) combine(a, nx) } else openDetail(a); return }
+  if (Date.now() < suppressUntil && !(e.target.closest && e.target.closest('pr-ui'))) { e.preventDefault(); e.stopImmediatePropagation(); suppressUntil = 0 }
+}
+const stopIfG = e => { if (ON && G) { e.stopPropagation(); if (e.type !== 'touchstart') e.preventDefault() } };
+addEventListener('pointerdown', onDown, true);
+addEventListener('pointermove', onMove, true);
+addEventListener('pointerup', onUp, true);
+addEventListener('pointercancel', e => { if (G && e.pointerId === G.id) { clearTimeout(G.timer); G = null; clearSel() } }, true);
+addEventListener('click', onClick, true);
+addEventListener('mousedown', stopIfG, true);
+addEventListener('touchstart', e => { if (ON && G) e.stopPropagation() }, true);
+addEventListener('touchmove', e => { if (ON && G && G.mode) e.preventDefault() }, { capture: true, passive: false });
+addEventListener('dragstart', e => { if (ON && G) e.preventDefault() }, true);
+addEventListener('selectstart', e => { if (ON && G) e.preventDefault() }, true);
+addEventListener('contextmenu', e => { if (ON && G && G.touch) e.preventDefault() }, true);
+addEventListener('keydown', e => { if (ON && e.key === 'Escape') { closePop(); if (sheet) sheet.hidden = true } }, true);
+addEventListener('scroll', () => { if (ON) { clearSel(); placePop() } }, true);
+addEventListener('resize', () => { if (ON) placePop() });
+
+/* ---------- translation mode ---------- */
+function okForTr(blk, txt) { return blk !== document.body && txt.replace(/\s+/g, ' ').trim().length >= 6 && hasL(txt) && !blk.closest(LOW) && !blk.closest('pr-ui') }
+function fillTr(el, text) {
+  el.translate = false; el.lang = S.tl; el.textContent = '…';
+  translateText(S.eng, text).then(r => { el.textContent = r.via === 'none' ? '— ' + r.note + ' Choose an engine in 文A.' : r.t }, e => { el.textContent = '⚠ ' + String(e && e.message || e).slice(0, 80) });
+}
+const AFTER_INSIDE = /^(LI|TD|TH|DD|DT|SUMMARY|CAPTION|FIGCAPTION)$/;
+function trBlock(blk) {
+  if (!S.tm || TRG.has(blk) || !blk.isConnected) return;
+  const nodes = ownText(blk), txt = joinText(nodes); if (!okForTr(blk, txt)) return;
+  const grp = []; TRG.set(blk, grp);
+  if (S.tg !== 'sent') {
+    const el = E('pr-tr'); if (AFTER_INSIDE.test(blk.tagName) || /^(list-item|table-cell)/.test(getComputedStyle(blk).display)) blk.append(el); else blk.after(el);
+    rec(grp, () => el.remove()); fillTr(el, txt.replace(/\s+/g, ' ').trim());
+  } else {
+    const ss = sentences(txt);
+    for (let k = ss.length - 1; k >= 0; k--) {
+      const p = posIn(nodes, ss[k].e, true); if (!p) continue;
+      if (p.o < p.n.data.length) splitAt(p.n, p.o, grp);
+      const el = E('pr-tl'); p.n.after(el); rec(grp, () => el.remove()); fillTr(el, ss[k].text);
+    }
+  }
+}
+function rebuildTr() { for (const g of TRG.values()) undoGroup(g); TRG.clear(); reobserve() }
+
+/* ---------- reading aid ---------- */
+const needsAid = t => /[^\x00-ɏ\s\p{P}\p{N}\p{S}]/u.test(t);
+async function aidNodes(nodes, retry) {
+  nodes = nodes.filter(n => n.isConnected && !OURS.has(n) && needsAid(n.data)); if (!nodes.length) return;
+  let res; try { res = await send('aid', { lang: LANG, mode: S.rd, texts: nodes.map(n => n.data) }) } catch (_) { return }
+  if (!ON || !Array.isArray(res)) return; const again = [];
+  nodes.forEach((n, i) => {
+    const segs = res[i]; if (!n.isConnected || !Array.isArray(segs) || !segs.some(x => x[1])) return;
+    if (segs.map(x => x[0]).join('') !== n.data) { if (!retry) again.push(n); return }
+    const made = [], frag = document.createDocumentFragment();
+    for (const [s, r] of segs) {
+      let node; if (r) { node = document.createElement('ruby'); node.setAttribute('data-pr', ''); const tn = document.createTextNode(s); OURS.add(tn); node.append(tn); const rt = document.createElement('rt'); rt.textContent = r; node.append(rt) }
+      else { node = document.createTextNode(s); OURS.add(node) }
+      made.push(node); frag.append(node);
+    }
+    n.parentNode.insertBefore(frag, n); n.remove();
+    rec(null, () => { const first = made.find(m => m.isConnected); if (!first) return; first.parentNode.insertBefore(n, first); made.forEach(m => m.remove()) });
+  });
+  if (again.length) return aidNodes(again, true);
+}
+function aidBlock(blk) { if (S.rd === 'off' || !AID_LANGS.has(LANG) || AIDB.has(blk)) return Promise.resolve(); AIDB.add(blk); return aidNodes(ownText(blk)) }
+
+/* ---------- finding readable text, lazily ---------- */
+function scan(root) {
+  if (!root || !ON) return;
+  if (root.nodeType === 3) root = root.parentElement; if (!root || root.closest(IGN)) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => !hasL(n.data) ? NodeFilter.FILTER_SKIP : (n.parentElement && n.parentElement.closest(IGN)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const seen = new Set(); let n;
+  while ((n = w.nextNode())) { const p = n.parentElement; if (seen.has(p)) continue; seen.add(p); const b = blockOf(n); if (!BLOCKS.has(b)) { BLOCKS.add(b); io.observe(b) } else if (AIDB.has(b) && !OURS.has(n)) aidNodes([n]) }
+}
+function onIO(entries) { for (const en of entries) if (en.isIntersecting) { const b = en.target; aidBlock(b).then(() => { if (ON) trBlock(b) }, () => {}) } }
+function reobserve() { if (!io) return; io.disconnect(); for (const b of BLOCKS) if (b.isConnected) io.observe(b); else BLOCKS.delete(b) }
+const ours = n => OURS.has(n) || (n.nodeType === 1 && (/^PR-/.test(n.tagName) || (n.tagName === 'RUBY' && n.hasAttribute('data-pr')) || n.tagName === 'RT'));
+let moQ = [], moT = 0;
+function onMO(list) {
+  for (const m of list) for (const n of m.addedNodes) if (!ours(n) && !(n.parentElement && n.parentElement.closest('pr-ui,pr-at,pr-tr,pr-tl,pr-captr'))) moQ.push(n);
+  if (moQ.length && !moT) moT = setTimeout(() => { moT = 0; const q = moQ; moQ = []; for (const n of q) if (n.isConnected) scan(n) }, 400);
+  ANNS = ANNS.filter(a => { if (a.wrap.isConnected) return true; a.mo && a.mo.disconnect(); return false });
+}
+
+/* ---------- speech ---------- */
+function speak(t) {
+  const m = S.tts || 'auto', lang = LANG;
+  return new Promise(res => {
+    const online = () => send('speakOnline', { text: t, lang }).then(res, () => res(false));
+    if (m === 'online') return online();
+    if (!('speechSynthesis' in window)) { toast('This browser has no built-in voices. To use Google’s online voice, choose it under Voice in 文A.'); return res(false) }
+    const vs = speechSynthesis.getVoices(), b = lang.toLowerCase().split('-')[0];
+    const v = m.startsWith('v:') ? vs.find(x => 'v:' + x.voiceURI === m) : vs.find(x => x.localService && x.lang.toLowerCase().replace('_', '-').startsWith(b));
+    if (!v && m === 'auto') { toast('This device has no offline voice for ' + lname(lang) + '. You can choose another voice, or Google’s online voice, under Voice in 文A.'); return res(false) }
+    try { speechSynthesis.cancel() } catch (_) {}
+    const u = new SpeechSynthesisUtterance(t); u.lang = lang === 'zh' ? 'zh-CN' : lang; if (v) u.voice = v; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
+  });
+}
+function stopSpeak() { try { speechSynthesis.cancel() } catch (_) {} send('stopSpeak').catch(() => {}) }
+function stopRead() { RD = null; stopSpeak(); document.querySelectorAll('.pr-reading').forEach(b => b.classList.remove('pr-reading')); if (bar) bar.querySelector('.rd').textContent = '▶' }
+function readAloud() {
+  stopRead();
+  const blocks = [...BLOCKS].filter(b => b.isConnected && okForTr(b, joinText(ownText(b)))).sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  const id = RD = { i: Math.max(0, blocks.findIndex(b => b.getBoundingClientRect().bottom > 0)) };
+  bar.querySelector('.rd').textContent = '■';
+  const next = async () => {
+    if (RD !== id) return; const b = blocks[id.i++]; if (!b) return stopRead();
+    b.classList.add('pr-reading'); b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    await speak(joinText(ownText(b)).replace(/\s+/g, ' ').trim()); b.classList.remove('pr-reading'); next();
+  };
+  next();
+}
+
+/* ---------- controls ---------- */
+let dot = null, dotT = 0;
+function minimise(on, quiet) {
+  if (!bar) return; bar.hidden = on; dot.hidden = !on; if (on) { sheet.hidden = true; closePop(); wake() } else dot.classList.remove('gone');
+  if (!quiet && !!S.mini !== on) { S = { ...S, mini: on }; send('setSettings', { patch: { mini: on } }).catch(() => {}) }
+  if (!on) bar.querySelector('button').focus({ preventScroll: true });
+}
+/* the dot shows while you move the mouse or touch the screen, and fades out after a few quiet seconds */
+function wake() { if (!ON || !dot || dot.hidden) return; dot.classList.remove('gone'); clearTimeout(dotT); dotT = setTimeout(() => { if (!dot.matches(':hover, :focus-visible')) dot.classList.add('gone') }, 3000) }
+for (const ev of ['mousemove', 'pointerdown', 'touchstart', 'wheel', 'keydown']) addEventListener(ev, wake, { capture: true, passive: true });
+
+function sel(label, opts, val, on) {
+  const l = E('label', null, label), s = E('select');
+  for (const [v, n] of opts) { const o = E('option', null, n); o.value = v; s.append(o) }
+  s.value = val; s.onchange = () => on(s.value); l.append(s); return l;
+}
+function voiceOpts() {
+  const b = LANG.toLowerCase().split('-')[0], vs = 'speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(b)) : [];
+  return [['auto', 'Automatic (this device)'], ['online', 'Online voice (Google)'], ...vs.map(v => ['v:' + v.voiceURI, v.name + (v.localService ? ' (on device)' : ' (web)')])];
+}
+async function setSetting(patch) {
+  const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
+  if ('rd' in patch) rebuildAll();
+  else if ('tm' in patch || 'tg' in patch || 'eng' in patch || 'tl' in patch) {
+    rebuildTr();
+    if ('eng' in patch || 'tl' in patch) for (const a of ANNS) { a.eng = S.eng; a.force = 0; loadAnn(a) }
+  }
+  return old;
+}
+function buildSheet() {
+  sheet.replaceChildren(
+    sel('Text language', [['auto', 'Detected: ' + lname(LANG)], ...LG], LANG_SET ? LANG : 'auto', async v => { LANG_SET = v !== 'auto'; LANG = v === 'auto' ? await detectPage() : v; rebuildAll(); buildSheet() }),
+    sel('Translate into', LG, S.tl, v => setSetting({ tl: v })),
+    sel('Translation engine', ENGINES, ENGINES.some(x => x[0] === S.eng) ? S.eng : 'google', v => setSetting({ eng: v, engUser: true })),
+    sel('Reading aid', [['off', 'Off'], ['kana', 'Kana / native script'], ['rom', 'Romaji / Latin letters']], S.rd || 'off', v => setSetting({ rd: v })),
+    sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
+    sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
+  );
+  const row = E('div', 'pr-row'), pr = E('button', 'p', 'Practice & reading list'), rv = E('button', null, 'Open in reader view');
+  pr.onclick = () => send('openReader', { what: 'practice' }); rv.onclick = () => send('openReader', { what: 'page' });
+  row.append(pr, rv); sheet.append(row);
+}
+function buildUI() {
+  document.querySelectorAll('pr-ui').forEach(e => e.remove());
+  ui = E('pr-ui'); ui.setAttribute('translate', 'no');
+  bar = E('div', 'pr-bar'); sheet = E('div', 'pr-sheet'); pop = E('div', 'pr-pop'); selLayer = E('div', 'pr-sel'); toastEl = E('div', 'pr-toast');
+  sheet.hidden = pop.hidden = toastEl.hidden = true;
+  const bs = E('button', 'q', '文A'), br = E('button', 'rd', '▶'), bh = E('button', 'q', '›'), bx = E('button', 'q', '✕');
+  bs.title = 'Settings'; br.title = 'Read aloud / stop'; bh.title = 'Hide these controls'; bx.title = 'Turn reading mode off';
+  bh.onclick = () => minimise(true);
+  dot = E('button', 'pr-dot'); dot.append(E('i')); dot.title = 'Show Polyglot Reader controls'; dot.setAttribute('aria-label', dot.title); dot.hidden = true;
+  dot.onclick = () => minimise(false);
+  bs.onclick = () => { if (sheet.hidden) buildSheet(); sheet.hidden = !sheet.hidden };
+  br.onclick = () => RD ? stopRead() : readAloud(); bx.onclick = () => disable();
+  bar.append(bs, br, bh, bx);
+  ui.append(selLayer, pop, sheet, toastEl, bar, dot);
+  for (const ev of ['click', 'pointerdown', 'pointerup', 'mousedown', 'keydown']) ui.addEventListener(ev, e => e.stopPropagation());
+  /* the page's own scripts can't press the add-on's buttons or change its settings */
+  for (const ev of ['click', 'change', 'input']) ui.addEventListener(ev, e => { if (!e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault() } }, true);
+  (document.fullscreenElement || document.documentElement).append(ui);
+}
+document.addEventListener('fullscreenchange', () => { if (ON && ui) (document.fullscreenElement || document.documentElement).append(ui) });
+function isDark() {
+  for (let e = document.body; e; e = e.parentElement) { const m = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); if (m && (m[3] === undefined || +m[3] > .5)) return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255 < 0.45 }
+  return matchMedia('(prefers-color-scheme: dark)').matches;
+}
+async function detectPage() {
+  const t = (document.querySelector('article,main,[role=main]') || document.body).innerText || '';
+  return send('detect', { text: t.slice(0, 3000), hint: document.documentElement.lang }).catch(() => 'en');
+}
+function rebuildAll() {
+  closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
+  undoAll(); ANNS = []; TRG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
+  document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
+  reobserve(); capUpdate();
+}
+
+/* ---------- subtitles on video sites (YouTube, Netflix) ---------- */
+const SUBS = [
+  { host: /(^|\.)youtube\.com$/, box: '#movie_player .ytp-caption-window-container', seg: '.ytp-caption-segment', win: '.caption-window', player: b => b.closest('#movie_player') },
+  { host: /(^|\.)netflix\.com$/, box: '.player-timedtext', seg: '.player-timedtext-text-container', win: null,
+    player: b => b.closest('[data-uia="player"], .watch-video--player-view, .watch-video, .NFPlayer') || b.parentElement },
+].find(p => p.host.test(location.hostname)) || null;
+const SUBSEL = '.ytp-caption-window-container,.player-timedtext';
+let capPos = null, capMo = null, capEl = null, capT = 0, capLast = '', capBox = null, capTimer = 0, subLangText = '', subLangDone = false, subLangStep = 0;
+function subSetup() {
+  if (!SUBS || !ON) return;
+  const box = document.querySelector(SUBS.box);
+  if (!box || capBox === box) return;
+  capMo && capMo.disconnect(); capBox = box; subLangText = ''; subLangDone = LANG_SET; subLangStep = 0; capLast = '';
+  const pl = SUBS.player(box) || box.parentElement;
+  if (!capEl) { capEl = E('pr-captr'); capEl.hidden = true }
+  if (getComputedStyle(pl).position === 'static') { pl.style.setProperty('position', 'relative'); capPos = pl }
+  pl.append(capEl);
+  capMo = new MutationObserver(() => { clearTimeout(capT); capT = setTimeout(capUpdate, 120) });
+  capMo.observe(box, { childList: true, subtree: true, characterData: true });
+  capUpdate();
+}
+function subRect(segs) {
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const s of segs) for (const q of s.getClientRects()) { if (!q.width) continue; l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom) }
+  return l === Infinity ? null : { left: l, top: t, right: r, bottom: b, width: r - l };
+}
+async function subLanguage(text) {
+  if (subLangDone || LANG_SET || subLangText.endsWith(text)) return; subLangText += ' ' + text;
+  const need = subLangStep === 0 ? 25 : 200; if (subLangText.trim().length < need) return;
+  if (++subLangStep >= 2) subLangDone = true; const l = await send('detect', { text: subLangText.slice(0, 1500) }).catch(() => null);
+  if (ON && l && l !== LANG) { LANG = l; capLast = ''; toast('Subtitle language: ' + lname(l)); capUpdate() }
+}
+function capUpdate() {
+  if (!ON || !capBox || !capBox.isConnected) return;
+  const segs = [...capBox.querySelectorAll(SUBS.seg)];
+  const text = segs.map(elText).join(' ').replace(/\s+/g, ' ').trim();
+  if (text) subLanguage(text);
+  if (S.rd !== 'off' && AID_LANGS.has(LANG)) for (const s of segs) if (!s.hasAttribute('data-pr-aid')) { s.setAttribute('data-pr-aid', ''); aidNodes(textNodes(s)) }
+  if (!S.tm || !text) { capEl.hidden = true; capLast = ''; return }
+  const win = SUBS.win && capBox.querySelector(SUBS.win), pl = capEl.parentElement;
+  const r = win ? win.getBoundingClientRect() : subRect(segs); if (!r) { capEl.hidden = true; return }
+  if (text !== capLast) { capLast = text; fillTr(capEl, text) }
+  capEl.hidden = false;
+  const tn = textNodes(capBox)[0], fs = tn && parseFloat(getComputedStyle(tn.parentElement).fontSize);
+  if (fs) capEl.style.setProperty('font-size', Math.max(14, Math.round(fs * 0.75)) + 'px', 'important');
+  const pr = pl.getBoundingClientRect(), w = Math.min(pr.width, Math.max(r.width, pr.width * 0.4));
+  capEl.style.setProperty('left', Math.max(0, Math.min((r.left + r.right) / 2 - pr.left - w / 2, pr.width - w)) + 'px', 'important');
+  capEl.style.setProperty('width', w + 'px', 'important');
+  const below = r.bottom - pr.top + 4, h = capEl.offsetHeight;
+  capEl.style.setProperty('top', (below + h < pr.height ? below : Math.max(0, r.top - pr.top - h - 4)) + 'px', 'important');
+}
+/* Netflix lays an invisible control layer over its subtitles, so find the word by position */
+function subWordAt(x, y) {
+  if (!capBox || !capBox.isConnected) return null;
+  for (const n of textNodes(capBox)) {
+    const p = n.parentElement, pr = p && p.getBoundingClientRect(); if (!pr || x < pr.left - 4 || x > pr.right + 4 || y < pr.top - 4 || y > pr.bottom + 4) continue;
+    for (const w of words(n.data)) { if (!hasL(w.s)) continue; const r = document.createRange(); r.setStart(n, w.i); r.setEnd(n, w.i + w.s.length);
+      for (const q of r.getClientRects()) if (x >= q.left - 2 && x <= q.right + 2 && y >= q.top - 2 && y <= q.bottom + 2) return { n, a: w.i, b: w.i + w.s.length } }
+  }
+  return null;
+}
+if (YT) document.addEventListener('yt-navigate-finish', async () => { if (!ON) return; if (!LANG_SET) LANG = await detectPage(); rebuildAll(); scan(document.body); subSetup() });
+
+/* ---------- on / off ---------- */
+async function enable() {
+  ON = true; LANG_SET = false;
+  const h = document.documentElement;
+  h.classList.add('pr-on'); if (isDark()) h.setAttribute('data-pr-dark', '');
+  buildUI();
+  S = await send('settings').catch(() => ({ tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto' }));
+  if (S.mini) minimise(true, true);
+  LANG = await detectPage();
+  if (!ON) return;
+  io = new IntersectionObserver(onIO, { rootMargin: '300px 0px' });
+  scan(document.body);
+  mo = new MutationObserver(onMO); mo.observe(document.body, { childList: true, subtree: true });
+  subSetup(); clearInterval(capTimer); if (SUBS) capTimer = setInterval(subSetup, 2000);
+  toast('Reading mode on (' + lname(LANG) + '). Tap a word to translate it; hold and drag for a phrase. Long-press a link to open it.', 5000);
+  send('state', { on: true }).catch(() => {});
+}
+function disable() {
+  ON = false; stopRead(); closePop(); G = null;
+  io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer);
+  for (const a of ANNS) a.mo && a.mo.disconnect();
+  undoAll(); ANNS = []; TRG.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
+  document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
+  clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
+  if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark');
+  send('state', { on: false }).catch(() => {});
+  return false;
+}
+/* An earlier copy of the add-on (before an update or reload) leaves its additions in pages that stayed open.
+   Remove them, so its controls don't linger under these ones. */
+function cleanupLeftovers() {
+  const fix = new Set();
+  document.querySelectorAll('pr-ui, pr-captr, pr-tr, pr-tl').forEach(e => e.remove());
+  document.querySelectorAll('pr-ag').forEach(ag => { const base = ag.querySelector(':scope > pr-ab'), p = ag.parentNode; if (!p) return; if (base) while (base.firstChild) p.insertBefore(base.firstChild, ag); ag.remove(); fix.add(p) });
+  document.querySelectorAll('ruby[data-pr]').forEach(r => { const p = r.parentNode; r.querySelectorAll('rt').forEach(x => x.remove()); r.replaceWith(...r.childNodes); if (p) fix.add(p) });
+  document.querySelectorAll('.pr-reading').forEach(e => e.classList.remove('pr-reading'));
+  document.querySelectorAll('[data-pr-aid]').forEach(e => e.removeAttribute('data-pr-aid'));
+  for (const p of fix) if (p.isConnected) p.normalize();
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark');
+}
+globalThis.__PR = { toggle() { if (ON) return disable(); enable(); return true } };
+cleanupLeftovers();
+enable();
+return true;
+})();
