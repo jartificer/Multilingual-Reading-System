@@ -47,3 +47,6 @@ page itself, so the site's own scripts can see them.
 
 Bundled: kuromoji 0.1.2 (Apache-2.0, Japanese readings), pinyin-pro 3.19.6 (MIT), fzstd 0.1.1 (MIT) and Firefox's
 bergamot-translator.js glue v0.6.0 (MPL-2.0, from mozilla/translations).
+
+## Licence
+Polyglot Reader's own code: Mozilla Public License 2.0 (see LICENSE). Bundled libraries keep their own licences, included next to them in lib/.

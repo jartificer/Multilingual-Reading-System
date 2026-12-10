@@ -74,6 +74,13 @@ No accounts, no analytics, no data collected by the developer. Text is sent to a
 it (Google or MyMemory as the translation engine, or Google's online voice). On-device translation keeps text on your
 device.
 
+## Licence
+
+Polyglot Reader's own code is licensed under the [Mozilla Public License 2.0](LICENSE). The bundled third-party files
+keep their own licences, included next to them: Firefox's translation engine (MPL-2.0, `extension/lib/bergamot/LICENSE`),
+kuromoji (Apache-2.0, `extension/lib/kuromoji/LICENSE-2.0.txt`), pinyin-pro (MIT, `extension/lib/pinyin-pro.LICENSE`)
+and fzstd (MIT, `extension/lib/fzstd.LICENSE`).
+
 ## Credits
 
 Written with the help of an AI assistant (Claude). Translation engine and language models: Mozilla's Firefox
