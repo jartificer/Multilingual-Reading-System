@@ -74,5 +74,9 @@ self.onmessage = async ({ data }) => {
     else if (cmd === 'translate') out = translate(data.keys, data.text, data.src);
     else throw new Error('unknown command ' + cmd);
     postMessage({ id, ok: true, out });
-  } catch (e) { postMessage({ id, ok: false, err: String(e && e.message || e) }) }
+  } catch (e) {
+    /* a WebAssembly trap (e.g. "memory access out of bounds") or an abort leaves the engine's memory unusable */
+    const fatal = (typeof WebAssembly !== 'undefined' && e instanceof WebAssembly.RuntimeError) || /Aborted|out of bounds|unreachable|out of memory/i.test(String(e && e.message || e));
+    postMessage({ id, ok: false, fatal, err: String(e && e.message || e) });
+  }
 };

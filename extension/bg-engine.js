@@ -185,12 +185,12 @@ let W = null, WID = 0, WASM = null; const WP = new Map(), LOADED = new Map(), LO
 function worker() {
   if (W) return W;
   W = new Worker('lib/bergamot/engine-worker.js');
-  W.onmessage = ({ data }) => { const p = WP.get(data.id); if (!p) return; WP.delete(data.id); if (data.ok) return p.res(data.out); p.rej(new Error(data.err)); if (/Aborted/.test(data.err)) resetEngine() };
-  W.onerror = e => { for (const p of WP.values()) p.rej(new Error(e.message || 'translation engine crashed')); resetEngine() };
+  W.onmessage = ({ data }) => { const p = WP.get(data.id); if (!p) return; WP.delete(data.id); if (data.ok) return p.res(data.out); const e = new Error(data.err); e.fatal = !!data.fatal || /Aborted/.test(data.err); p.rej(e); if (e.fatal) resetEngine() };
+  W.onerror = e => { for (const p of WP.values()) { const x = new Error(e.message || 'translation engine crashed'); x.fatal = true; p.rej(x) } WP.clear(); resetEngine() };
   return W;
 }
 /* after a crash the engine can't be reused: start a fresh one next time */
-function resetEngine() { try { W && W.terminate() } catch (_) {} for (const p of WP.values()) p.rej(new Error('translation engine restarted')); WP.clear(); W = null; WASM = null; LOADED.clear() }
+function resetEngine() { try { W && W.terminate() } catch (_) {} for (const p of WP.values()) { const x = new Error('translation engine restarted'); x.fatal = true; p.rej(x) } WP.clear(); W = null; WASM = null; LOADED.clear() }
 const call = (cmd, data, transfer) => new Promise((res, rej) => { const id = ++WID; WP.set(id, { res, rej }); worker().postMessage({ id, cmd, ...data }, transfer || []) });
 function ensureWasm() {
   if (!WASM) WASM = (async () => { const r = await fetch('lib/bergamot/bergamot-translator.wasm'); if (!r.ok) throw Error('the bundled engine is missing'); const buf = await r.arrayBuffer(); await call('init', { wasm: buf }, [buf]) })().catch(e => { WASM = null; throw e });
@@ -208,6 +208,28 @@ async function ensurePair(sel) {
   })().finally(() => LOADING.delete(key)));
   await LOADING.get(key); return key;
 }
+/* Text goes to the engine in pieces of a few sentences. One long piece (a whole paragraph of Japanese, or a run of
+   repeated words) can make the engine's memory grow until it fails, above all when translating through English. */
+const PIECE = 300;
+function pieces(q, lang) {
+  let segs = null;
+  try { segs = [...new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(q)].map(x => x.segment) } catch (_) {}
+  if (!segs) segs = q.match(/[^.!?。！？]+[.!?。！？]*[\s"”’」』)]*|.+$/gs) || [q];
+  const out = []; let cur = '';
+  const push = x => { if (x.trim()) out.push(x) };
+  for (let sg of segs) {
+    while (sg.length > PIECE) {   // one very long sentence: cut after a comma or space, else at the limit
+      let k = Math.max(sg.lastIndexOf('、', PIECE), sg.lastIndexOf('，', PIECE), sg.lastIndexOf(', ', PIECE) + 1, sg.lastIndexOf(' ', PIECE));
+      if (k < PIECE / 3) k = PIECE;
+      push(cur); cur = ''; push(sg.slice(0, k)); sg = sg.slice(k);
+    }
+    if (cur && cur.length + sg.length > PIECE) { push(cur); cur = '' }
+    cur += sg;
+  }
+  push(cur);
+  return out;
+}
+const NOSPACE = new Set(['ja', 'zh', 'zh-TW', 'ko', 'th', 'lo', 'km', 'my']);
 async function onDevice(q, s, t) {
   if (s === t || !q.trim()) return q;
   const direct = await pairFiles(s, t);
@@ -215,7 +237,16 @@ async function onDevice(q, s, t) {
   if (direct) sels = [direct];
   else if (s !== PIVOT && t !== PIVOT) { const a = await pairFiles(s, PIVOT), b = await pairFiles(PIVOT, t); if (a && b) sels = [a, b] }
   if (!sels) throw new NoModel('no on-device model for ' + s + ' → ' + t);
-  await ensureWasm();
-  const keys = []; for (const sel of sels) keys.push(await ensurePair(sel));
-  return call('translate', { keys, text: q, src: s === 'zh-TW' ? 'zh' : s });
+  const src = s === 'zh-TW' ? 'zh' : s, out = [];
+  for (const piece of pieces(q, src)) {
+    for (let attempt = 0; ; attempt++) {   // after a crash the engine restarts; try that piece once more
+      try {
+        await ensureWasm();
+        const keys = []; for (const sel of sels) keys.push(await ensurePair(sel));
+        out.push((await call('translate', { keys, text: piece, src })).trim()); break;
+      } catch (e) { if (!e.fatal || attempt) throw e }
+    }
+  }
+  const ws = /^(\s*)[\s\S]*?(\s*)$/.exec(q);
+  return ws[1] + out.join(NOSPACE.has(t) ? '' : ' ') + ws[2];
 }
