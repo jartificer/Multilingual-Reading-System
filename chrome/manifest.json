@@ -39,7 +39,8 @@
     "https://api.mymemory.translated.net/*",
     "https://translate.google.com/*",
     "https://firefox.settings.services.mozilla.com/*",
-    "https://firefox-settings-attachments.cdn.mozilla.net/*"
+    "https://firefox-settings-attachments.cdn.mozilla.net/*",
+    "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*"
   ],
   "optional_host_permissions": [
     "<all_urls>"
