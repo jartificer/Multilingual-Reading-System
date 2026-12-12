@@ -672,6 +672,40 @@ $('#wx').onclick = () => {
 };
 
 /* ---------- text to speech: device voices (local or web) or Google online voice ---------- */
+/* Device voices. Some browsers (Firefox on Linux, Chrome) fill the voice list only after a moment, so wait for it.
+   "Automatic" picks the best offline voice for the language: the region you use (or the usual one), then the system default.
+   If the browser marks no voice at all as offline (localService), every installed voice that isn't a known online one counts. */
+function voicesReady() {
+  const now = speechSynthesis.getVoices();
+  if (now.length) return Promise.resolve(now);
+  return new Promise(ok => {
+    const done = () => { clearTimeout(t); speechSynthesis.removeEventListener('voiceschanged', done); ok(speechSynthesis.getVoices()) };
+    const t = setTimeout(done, 2500);
+    speechSynthesis.addEventListener('voiceschanged', done);
+  });
+}
+const VREG = { en: 'en-us', fr: 'fr-fr', de: 'de-de', es: 'es-es', pt: 'pt-br', it: 'it-it', nl: 'nl-nl', ru: 'ru-ru', ja: 'ja-jp', ko: 'ko-kr', zh: 'zh-cn', ar: 'ar-sa', hi: 'hi-in', sv: 'sv-se', pl: 'pl-pl', tr: 'tr-tr' };
+function autoVoice(vs, lang) {
+  const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
+  const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
+  let c = vs.filter(v => { const l = norm(v); return l === b || l.startsWith(b + '-') });
+  const net = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
+  const local = c.filter(v => v.localService);
+  if (local.length) c = local; else if (vs.some(v => v.localService)) return null; else c = c.filter(v => !net(v));
+  if (!c.length) return null;
+  const pref = (navigator.languages || []).map(x => x.toLowerCase());
+  const score = v => {
+    const l = norm(v);
+    return (l === want && want.includes('-') ? 16 : 0) + (pref.includes(l) ? 8 : 0) + (l === VREG[b] ? 4 : 0) + (v.default ? 2 : 0);
+  };
+  return c.reduce((a, v) => (score(v) > score(a) ? v : a));
+}
+/* the voice chosen in settings if it speaks this language, otherwise the automatic one */
+function voiceFor(vs, m, lang) {
+  const b = (lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase()).split('-')[0];
+  const v = m.startsWith('v:') && vs.find(x => 'v:' + x.voiceURI === m);
+  return v && String(v.lang || '').toLowerCase().replace(/_/g, '-').split('-')[0] === b ? v : autoVoice(vs, lang);
+}
 let AU,
   SPK = 0;
 const hasTTS = 'speechSynthesis' in window;
@@ -737,16 +771,17 @@ function speak(t, l) {
     return nx();
   }
   if (!hasTTS) return st('This browser has no built-in voices. To use Google’s online voice, choose it in Settings.');
-  const vs = speechSynthesis.getVoices(),
-    b = L(l).toLowerCase().split('-')[0],
-    v = m.startsWith('v:') && vs.find(x => 'v:' + x.voiceURI == m && x.lang.toLowerCase().replace('_', '-').startsWith(b))
-      || vs.find(x => x.localService && x.lang.toLowerCase().replace('_', '-').startsWith(b));   // Automatic: offline voices only
-  if (!v) return st('This device has no offline voice for this language. You can choose Google’s online voice in Settings.');
-  const u = new SpeechSynthesisUtterance(t);
-  u.lang = L(l);
-  u.voice = v;
-  speechSynthesis.speak(u);
+  voicesReady().then(vs => {
+    if (id != SPK) return;
+    const v = voiceFor(vs, m, l);
+    if (!v) return st('This device has no offline voice for ' + lname(l) + '. You can choose Google’s online voice in Settings.');
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = v.lang || L(l);
+    u.voice = v;
+    speechSynthesis.speak(u);
+  });
 }
+
 
 /* ---------- export / import progress ---------- */
 $('#kx').onclick = () => {

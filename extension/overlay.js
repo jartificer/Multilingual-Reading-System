@@ -341,17 +341,51 @@ function onMO(list) {
 }
 
 /* ---------- speech ---------- */
+/* Device voices. Some browsers (Firefox on Linux, Chrome) fill the voice list only after a moment, so wait for it.
+   "Automatic" picks the best offline voice for the language: the region you use (or the usual one), then the system default.
+   If the browser marks no voice at all as offline (localService), every installed voice that isn't a known online one counts. */
+function voicesReady() {
+  const now = speechSynthesis.getVoices();
+  if (now.length) return Promise.resolve(now);
+  return new Promise(ok => {
+    const done = () => { clearTimeout(t); speechSynthesis.removeEventListener('voiceschanged', done); ok(speechSynthesis.getVoices()) };
+    const t = setTimeout(done, 2500);
+    speechSynthesis.addEventListener('voiceschanged', done);
+  });
+}
+const VREG = { en: 'en-us', fr: 'fr-fr', de: 'de-de', es: 'es-es', pt: 'pt-br', it: 'it-it', nl: 'nl-nl', ru: 'ru-ru', ja: 'ja-jp', ko: 'ko-kr', zh: 'zh-cn', ar: 'ar-sa', hi: 'hi-in', sv: 'sv-se', pl: 'pl-pl', tr: 'tr-tr' };
+function autoVoice(vs, lang) {
+  const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
+  const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
+  let c = vs.filter(v => { const l = norm(v); return l === b || l.startsWith(b + '-') });
+  const net = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
+  const local = c.filter(v => v.localService);
+  if (local.length) c = local; else if (vs.some(v => v.localService)) return null; else c = c.filter(v => !net(v));
+  if (!c.length) return null;
+  const pref = (navigator.languages || []).map(x => x.toLowerCase());
+  const score = v => {
+    const l = norm(v);
+    return (l === want && want.includes('-') ? 16 : 0) + (pref.includes(l) ? 8 : 0) + (l === VREG[b] ? 4 : 0) + (v.default ? 2 : 0);
+  };
+  return c.reduce((a, v) => (score(v) > score(a) ? v : a));
+}
+/* the voice chosen in settings if it speaks this language, otherwise the automatic one */
+function voiceFor(vs, m, lang) {
+  const b = (lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase()).split('-')[0];
+  const v = m.startsWith('v:') && vs.find(x => 'v:' + x.voiceURI === m);
+  return v && String(v.lang || '').toLowerCase().replace(/_/g, '-').split('-')[0] === b ? v : autoVoice(vs, lang);
+}
 function speak(t) {
   const m = S.tts || 'auto', lang = LANG;
-  return new Promise(res => {
+  return new Promise(async res => {
     const online = () => send('speakOnline', { text: t, lang }).then(res, () => res(false));
     if (m === 'online') return online();
     if (!('speechSynthesis' in window)) { toast('This browser has no built-in voices. To use Google’s online voice, choose it under Voice in 文A.'); return res(false) }
-    const vs = speechSynthesis.getVoices(), b = lang.toLowerCase().split('-')[0];
-    const v = m.startsWith('v:') ? vs.find(x => 'v:' + x.voiceURI === m) : vs.find(x => x.localService && x.lang.toLowerCase().replace('_', '-').startsWith(b));
-    if (!v && m === 'auto') { toast('This device has no offline voice for ' + lname(lang) + '. You can choose another voice, or Google’s online voice, under Voice in 文A.'); return res(false) }
+    const vs = await voicesReady();
+    const v = voiceFor(vs, m, lang);
+    if (!v) { toast('This device has no offline voice for ' + lname(lang) + '. You can choose another voice, or Google’s online voice, under Voice in 文A.'); return res(false) }
     try { speechSynthesis.cancel() } catch (_) {}
-    const u = new SpeechSynthesisUtterance(t); u.lang = lang === 'zh' ? 'zh-CN' : lang; if (v) u.voice = v; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
+    const u = new SpeechSynthesisUtterance(t); u.lang = v.lang || (lang === 'zh' ? 'zh-CN' : lang); u.voice = v; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
   });
 }
 function stopSpeak() { try { speechSynthesis.cancel() } catch (_) {} send('stopSpeak').catch(() => {}) }
