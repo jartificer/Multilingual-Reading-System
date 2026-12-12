@@ -47,10 +47,10 @@ X.tabs.onRemoved.addListener(id => CSS.delete(id));
 
 if (X.contextMenus) {
   X.runtime.onInstalled.addListener(() => {
-    X.contextMenus.create({ id: 'page', title: 'Open page in Polyglot Reader', contexts: ['page'] });
-    X.contextMenus.create({ id: 'sel', title: 'Read selection in Polyglot Reader', contexts: ['selection'] });
-    X.contextMenus.create({ id: 'link', title: 'Open link in Polyglot Reader', contexts: ['link'] });
-    X.contextMenus.create({ id: 'practice', title: 'Polyglot Reader: practice & reading list', contexts: ['browser_action'] });
+    X.contextMenus.create({ id: 'page', title: 'Open page in Multilingual Reading System', contexts: ['page'] });
+    X.contextMenus.create({ id: 'sel', title: 'Read selection in Multilingual Reading System', contexts: ['selection'] });
+    X.contextMenus.create({ id: 'link', title: 'Open link in Multilingual Reading System', contexts: ['link'] });
+    X.contextMenus.create({ id: 'practice', title: 'Multilingual Reading System: practice & reading list', contexts: ['browser_action'] });
   });
   X.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === 'practice') openReaderAt('practice');

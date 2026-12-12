@@ -1,5 +1,5 @@
 'use strict';
-/* Polyglot Reader background services, shared by the in-page overlay and the reader page.
+/* Multilingual Reading System background services, shared by the in-page overlay and the reader page.
    Everything here runs in the add-on's own (privileged) page; pages never call it directly. */
 const BX = globalThis.browser;
 const Qe = encodeURIComponent, Lc = c => c == 'zh' ? 'zh-CN' : c;

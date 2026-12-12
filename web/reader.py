@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local helper for polyglot-reader.html.
+"""Local helper for polyglot-reader.html (Multilingual Reading System).
 Run:  python3 reader.py [port]      then open http://localhost:8000
 Serves the reader and fetches pages / YouTube captions for it (no CORS limits).
 Listens on 127.0.0.1 only; refuses non-public addresses and foreign origins."""
@@ -238,6 +238,6 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
-    print(f"Polyglot Reader: http://localhost:{PORT}  (Ctrl+C to stop)")
+    print(f"Multilingual Reading System: http://localhost:{PORT}  (Ctrl+C to stop)")
     try: srv.serve_forever()
     except KeyboardInterrupt: pass

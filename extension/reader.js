@@ -979,7 +979,7 @@ $('#imp').onclick = async () => {
     const b = E('button', 'p', 'Allow and import');
     b.onclick = () => $('#imp').click();
     $('#st').replaceChildren(
-      'To import a link, Polyglot Reader needs permission to read websites (the toolbar button works without it). ',
+      'To import a link, Multilingual Reading System needs permission to read websites (the toolbar button works without it). ',
       b,
     );
     return;
@@ -2087,7 +2087,7 @@ $('#kx').onclick = () => {
       type: 'application/json',
     }),
   );
-  a.download = 'polyglot-progress-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.download = 'multilingual-reading-progress-' + new Date().toISOString().slice(0, 10) + '.json';
   a.click();
   $('#km').textContent = `Exported ${WORDS.length} words and ${LIB.length} reading-list items.`;
 };
@@ -2186,7 +2186,7 @@ $('#ki').onchange = async e => {
       `Imported: ${nw} new words, ${nl} new reading-list items (existing ones were merged).` +
       (bad ? ` Skipped ${bad} invalid entries.` : '');
   } catch {
-    $('#km').textContent = 'That is not a Polyglot Reader progress file.';
+    $('#km').textContent = 'That is not a Multilingual Reading System progress file.';
   }
   e.target.value = '';
 };

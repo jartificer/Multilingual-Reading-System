@@ -1,4 +1,6 @@
-# Polyglot Reader
+# Multilingual Reading System
+
+(Formerly "Polyglot Reader". The add-on ID and file names keep the old name so existing installs and backups keep working.)
 
 Read web pages, YouTube videos and Netflix shows in the language you're learning. Tap a word to see its translation
 right above it; drag across words for a phrase. Reading aids (kana/romaji, pinyin, romanisation), translation mode
@@ -21,7 +23,7 @@ This repository holds two versions:
   ```sh
   cd extension
   npx web-ext lint     # one known warning: DANGEROUS_EVAL in the unmodified kuromoji library
-  npx web-ext build    # writes web-ext-artifacts/polyglot_reader-<version>.zip; rename to .xpi
+  npx web-ext build    # writes web-ext-artifacts/multilingual_reading_system-<version>.zip; rename to .xpi
   ```
 * **Release a new version:** raise `"version"` in `extension/manifest.json`, build, and upload on
   [addons.mozilla.org Developer Hub](https://addons.mozilla.org/developers/addons) (*Upload New Version*). There is no
@@ -76,7 +78,7 @@ device.
 
 ## Licence
 
-Polyglot Reader's own code is licensed under the [Mozilla Public License 2.0](LICENSE). The bundled third-party files
+Multilingual Reading System's own code is licensed under the [Mozilla Public License 2.0](LICENSE). The bundled third-party files
 keep their own licences, included next to them: Firefox's translation engine (MPL-2.0, `extension/lib/bergamot/LICENSE`),
 kuromoji (Apache-2.0, `extension/lib/kuromoji/LICENSE-2.0.txt`), pinyin-pro (MIT, `extension/lib/pinyin-pro.LICENSE`)
 and fzstd (MIT, `extension/lib/fzstd.LICENSE`).

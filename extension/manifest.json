@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
-  "name": "Polyglot Reader",
-  "version": "2.3.2",
+  "name": "Multilingual Reading System",
+  "version": "2.3.3",
   "description": "Read any page, YouTube or Netflix in another language: tap words for inline translations (on device), offline dictionaries, flashcards.",
   "icons": {
     "48": "icons/icon.svg",
@@ -49,7 +49,7 @@
     "persistent": true
   },
   "browser_action": {
-    "default_title": "Polyglot Reader: reading mode on/off",
+    "default_title": "Multilingual Reading System: reading mode on/off",
     "default_icon": "icons/icon.svg"
   },
   "optional_permissions": [

@@ -1,4 +1,4 @@
-/* Polyglot Reader overlay. Inserted only while reading mode is on.
+/* Multilingual Reading System overlay. Inserted only while reading mode is on.
    Elements in the page inherit the site's own font and colour; only the small additions get their own look. */
 
 html.pr-on, html.pr-on body { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }

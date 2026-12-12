@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Polyglot Reader</title>
+<title>Multilingual Reading System</title>
 <style>
 :root{--an:#b4470d;--bg:#f2f5f4;--fg:#1b2629;--mut:#66767a;--ac:#0e6a6e;--pn:#fff;--bd:#d3dcdb;--hl:#ffe9a0}
 @media(prefers-color-scheme:dark){:root{--an:#ffb454;--bg:#101719;--fg:#e3eaea;--mut:#8a9b9e;--ac:#59c3c3;--pn:#192326;--bd:#2c3b3e;--hl:#4b4018}}
@@ -337,7 +337,7 @@ $('#rdall').onclick=()=>{if(!cur)return;const top=dc.getBoundingClientRect().top
 fillVoices();
 /* ---------- export / import progress ---------- */
 $('#bk').onclick=()=>{$('#km').textContent='';$('#kd').showModal()};
-$('#kx').onclick=()=>{const a=E('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'polyglot-reader',v:1,at:Date.now(),words:WORDS,lib:LIB})],{type:'application/json'}));a.download='polyglot-progress-'+new Date().toISOString().slice(0,10)+'.json';a.click();$('#km').textContent=`Exported ${WORDS.length} words and ${LIB.length} reading-list items.`};
+$('#kx').onclick=()=>{const a=E('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'polyglot-reader',v:1,at:Date.now(),words:WORDS,lib:LIB})],{type:'application/json'}));a.download='multilingual-reading-progress-'+new Date().toISOString().slice(0,10)+'.json';a.click();$('#km').textContent=`Exported ${WORDS.length} words and ${LIB.length} reading-list items.`};
 $('#ki2').onclick=()=>$('#ki').click();
 const okLang=c=>typeof c=='string'&&/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(c),okVid=v=>typeof v=='string'&&/^[\w-]{11}$/.test(v),
  str=(v,n)=>typeof v=='string'?v.slice(0,n):undefined,num=v=>typeof v=='number'&&isFinite(v)?v:undefined;
@@ -352,5 +352,5 @@ $('#ki').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text(
  for(const w of ws.filter(Boolean)){const x=WORDS.find(y=>y.k==w.k);if(!x){WORDS.push(w);nw++;continue}const win=(w.rv||0)>(x.rv||0)||((w.rv||0)==(x.rv||0)&&(w.n||0)>(x.n||0))?w:x,lose=win===w?x:w;
   Object.assign(x,{...lose,...win,n:Math.max(w.n||0,x.n||0),at:Math.min(w.at||1e15,x.at||1e15),last:Math.max(w.last||0,x.last||0),a:win.a||lose.a,d:win.d||lose.d,c:win.c||lose.c})}
  for(const d of ls.filter(Boolean)){const x=LIB.find(y=>(d.url&&y.url==d.url)||(d.vid&&y.vid==d.vid));if(!x){LIB.push(d);nl++}else if((d.pos||0)>(x.pos||0))x.pos=d.pos}
- saveW();saveLib();updBtn();$('#km').textContent=`Imported: ${nw} new words, ${nl} new reading-list items (existing ones were merged).`+(bad?` Skipped ${bad} invalid entries.`:'')}catch{$('#km').textContent='That is not a Polyglot Reader progress file.'}e.target.value=''};
+ saveW();saveLib();updBtn();$('#km').textContent=`Imported: ${nw} new words, ${nl} new reading-list items (existing ones were merged).`+(bad?` Skipped ${bad} invalid entries.`:'')}catch{$('#km').textContent='That is not a Multilingual Reading System progress file.'}e.target.value=''};
 </script></body></html>

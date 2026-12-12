@@ -1,4 +1,4 @@
-/* Polyglot Reader: reading mode inside the page you are viewing.
+/* Multilingual Reading System: reading mode inside the page you are viewing.
    Injected by the toolbar button (runs again to switch off). Every change made to the page is recorded
    and undone in reverse order when reading mode is switched off. The value of the last expression
    (true = on, false = off) is returned to the background script. */
@@ -419,7 +419,7 @@ function buildUI() {
   const bs = E('button', 'q', '文A'), br = E('button', 'rd', '▶'), bh = E('button', 'q', '›'), bx = E('button', 'q', '✕');
   bs.title = 'Settings'; br.title = 'Read aloud / stop'; bh.title = 'Hide these controls'; bx.title = 'Turn reading mode off';
   bh.onclick = () => minimise(true);
-  dot = E('button', 'pr-dot'); dot.append(E('i')); dot.title = 'Show Polyglot Reader controls'; dot.setAttribute('aria-label', dot.title); dot.hidden = true;
+  dot = E('button', 'pr-dot'); dot.append(E('i')); dot.title = 'Show Multilingual Reading System controls'; dot.setAttribute('aria-label', dot.title); dot.hidden = true;
   dot.onclick = () => minimise(false);
   bs.onclick = () => { if (sheet.hidden) buildSheet(); sheet.hidden = !sheet.hidden };
   br.onclick = () => RD ? stopRead() : readAloud(); bx.onclick = () => disable();

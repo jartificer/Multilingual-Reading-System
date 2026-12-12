@@ -1,4 +1,4 @@
-# Polyglot Reader (Firefox add-on)
+# Multilingual Reading System (Firefox add-on)
 
 Read any web page or YouTube video in another language. Tap or drag words for inline translations, use offline
 dictionaries (StarDict, DSL, TSV/CSV, JSON), line-by-line translation mode, transliteration (kana/romaji, pinyin, …),
@@ -49,4 +49,4 @@ Bundled: kuromoji 0.1.2 (Apache-2.0, Japanese readings), pinyin-pro 3.19.6 (MIT)
 bergamot-translator.js glue v0.6.0 (MPL-2.0, from mozilla/translations).
 
 ## Licence
-Polyglot Reader's own code: Mozilla Public License 2.0 (see LICENSE). Bundled libraries keep their own licences, included next to them in lib/.
+Multilingual Reading System's own code: Mozilla Public License 2.0 (see LICENSE). Bundled libraries keep their own licences, included next to them in lib/.
