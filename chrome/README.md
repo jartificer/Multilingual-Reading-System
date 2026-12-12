@@ -21,7 +21,9 @@ Chrome needs differently:
 
 On-device translation uses the same engine as the Firefox version (Firefox Translations' Bergamot engine, bundled),
 with Mozilla's language models downloaded the first time each language pair is used. Nothing from Chrome's own
-translation features is involved. On the reader page, Chrome 138 and later also offer *Browser on-device*, which uses
+translation features is involved. Mozilla's model server refuses requests from browsers whose user agent says
+"Chrome", so `sw.js` sends a Firefox user agent on the add-on's own requests to that one server (each file is still
+checked against Mozilla's SHA-256 hash). On the reader page, Chrome 138 and later also offer *Browser on-device*, which uses
 Chrome's built-in translator.
 
 ## Build
