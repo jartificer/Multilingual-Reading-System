@@ -9,7 +9,6 @@ const C = chrome, READER = C.runtime.getURL('reader.html'), OFF = 'offscreen.htm
 /* ---------- offscreen document ---------- */
 let creating = null;
 async function ensureOff() {
-  await RULES;   // the model CDN rule must be in place before the offscreen document downloads anything
   const have = await C.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [C.runtime.getURL(OFF)] });
   if (have.length) return;
   if (!creating) creating = C.offscreen.createDocument({
@@ -87,22 +86,13 @@ C.webRequest.onBeforeRequest.addListener(d => {
   } catch (e) {}
 }, { urls: ['*://www.youtube.com/api/timedtext*'] });
 
-/* YouTube refuses embeds that arrive without a Referer; the reader page sends none. Applies only to frames this add-on opens.
-   Mozilla's model CDN answers HTTP 406 to any browser whose user agent says "Chrome" (Chrome, Brave, Edge...), so the
-   language model downloads made by this add-on (and only those) go out with a Firefox user agent. The files are still
-   checked against Mozilla's published SHA-256 hashes. */
-const FIREFOX_UA = 'Mozilla/5.0 (' + (/Windows/.test(navigator.userAgent) ? 'Windows NT 10.0; Win64; x64' : /Mac OS X/.test(navigator.userAgent) ? 'Macintosh; Intel Mac OS X 10.15' : 'X11; Linux x86_64')
-  + '; rv:140.0) Gecko/20100101 Firefox/140.0';
-const RULES = C.declarativeNetRequest.updateSessionRules({
-  removeRuleIds: [1, 2],
+/* YouTube refuses embeds that arrive without a Referer; the reader page sends none. Applies only to frames this add-on opens. */
+C.declarativeNetRequest.updateSessionRules({
+  removeRuleIds: [1],
   addRules: [{
     id: 1, priority: 1,
     action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: 'https://www.youtube.com/' }] },
     condition: { initiatorDomains: [C.runtime.id], requestDomains: ['youtube.com', 'youtube-nocookie.com'], urlFilter: '/embed/', resourceTypes: ['sub_frame'] }
-  }, {
-    id: 2, priority: 1,
-    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'user-agent', operation: 'set', value: FIREFOX_UA }] },
-    condition: { initiatorDomains: [C.runtime.id], requestDomains: ['firefox-settings-attachments.cdn.mozilla.net'], resourceTypes: ['xmlhttprequest', 'other'] }
   }]
 }).catch(() => {});
 

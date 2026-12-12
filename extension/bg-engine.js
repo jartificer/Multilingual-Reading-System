@@ -120,16 +120,59 @@ async function unzstd(buf) {
   if (typeof DecompressionStream === 'function') { try { return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('zstd'))).arrayBuffer() } catch (_) {} }
   const out = fzstd.decompress(new Uint8Array(buf)); return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
 }
+/* Mozilla's attachment CDN answers HTTP 406 to browsers whose user agent says "Chrome" (Chrome, Brave, Edge...).
+   Outside Firefox the same models come from Mozilla's public model bucket instead, which its translations project
+   documents for downloading the models (https://github.com/mozilla/translations, MPL-2.0). The bucket's catalog is
+   matched to the Remote Settings record by the model's SHA-256, and every file from the bucket is checked against the
+   hash Remote Settings publishes for it, exactly as files from the CDN are. */
+const BUCKET = 'https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/';
+const BUCKET_KEYS = { model: 'model', lex: 'lexicalShortlist', vocab: 'vocab', srcvocab: 'srcVocab', trgvocab: 'trgVocab' };
+let CATALOG = null;
+function catalog() {
+  if (!CATALOG || Date.now() - CATALOG.at > 864e5) CATALOG = { at: Date.now(), p: (async () => {
+    const r = await fetch(BUCKET + 'db/models.json', { credentials: 'omit' });
+    if (!r.ok) throw Error('could not get the model catalog (HTTP ' + r.status + ')');
+    const byHash = new Map(), j = await r.json(), base = (j.baseUrl || BUCKET).replace(/\/?$/, '/');
+    for (const list of Object.values(j.models || {})) for (const e of list || []) {
+      const h = e && e.files && e.files.model && e.files.model.uncompressedHash; if (h) byHash.set(h, { base, files: e.files });
+    }
+    return byHash;
+  })().catch(e => { CATALOG = null; throw e }) };
+  return CATALOG.p;
+}
+/* the bucket address of each file of a language pair, or null when the catalog has no exact match */
+async function bucketFiles(files) {
+  const h = files.model.decompressedHash; if (!h) return null;
+  const e = (await catalog()).get(h); if (!e) return null;
+  const out = {};
+  for (const [t, rec] of Object.entries(files)) {
+    const f = e.files[BUCKET_KEYS[t]]; if (!f || !f.path || !rec.decompressedHash) return null;
+    out[t] = e.base + f.path;
+  }
+  return out;
+}
+const isGzip = u => u[0] === 0x1f && u[1] === 0x8b;
+const gunzip = buf => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
 const DL = new Map();
-function getFile(rec) {
+function getFile(rec, bucketUrl) {
   const key = rec.id + ':' + (rec.decompressedHash || rec.attachment.hash);
   if (!DL.has(key)) DL.set(key, (async () => {
     const cached = await fget(key).catch(() => null); if (cached) return cached;
-    const r = await fetch((await attachmentBase()) + rec.attachment.location, { credentials: 'omit' });
-    if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')');
-    let buf = await r.arrayBuffer();
-    if (rec.attachment.hash && await sha256(buf) !== rec.attachment.hash) throw Error('downloaded file failed its integrity check');
-    if (isZstd(new Uint8Array(buf, 0, 4))) buf = await unzstd(buf);
+    let buf;
+    if (bucketUrl) {
+      const r = await fetch(bucketUrl, { credentials: 'omit' });
+      if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')');
+      buf = await r.arrayBuffer();
+      const u = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+      if (isGzip(u)) buf = await gunzip(buf); else if (isZstd(u)) buf = await unzstd(buf);
+    } else {
+      const r = await fetch((await attachmentBase()) + rec.attachment.location, { credentials: 'omit' });
+      if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')' + (r.status === 406 && !IN_FIREFOX ? ': Mozilla’s server does not serve this browser' : ''));
+      buf = await r.arrayBuffer();
+      if (rec.attachment.hash && await sha256(buf) !== rec.attachment.hash) throw Error('downloaded file failed its integrity check');
+      if (isZstd(new Uint8Array(buf, 0, 4))) buf = await unzstd(buf);
+    }
     if (rec.decompressedHash && await sha256(buf) !== rec.decompressedHash) throw Error('unpacked file failed its integrity check');
     await fput(key, buf).catch(() => {});
     return buf;
@@ -157,7 +200,8 @@ async function ensurePair(sel) {
   const key = sel.src + '>' + sel.tgt;
   if (LOADED.has(key)) { LOADED.set(key, Date.now()); return key }
   if (!LOADING.has(key)) LOADING.set(key, (async () => {
-    const buffers = {}; for (const [t, r] of Object.entries(sel.files)) buffers[t] = (await getFile(r)).slice(0);
+    const urls = IN_FIREFOX ? null : await bucketFiles(sel.files).catch(() => null);   // see BUCKET
+    const buffers = {}; for (const [t, r] of Object.entries(sel.files)) buffers[t] = (await getFile(r, urls && urls[t])).slice(0);
     await call('load', { key, src: sel.src, tgt: sel.tgt, buffers, modelName: sel.files.model.name }, Object.values(buffers));
     LOADED.set(key, Date.now());
     while (LOADED.size > 4) { const [old] = [...LOADED.entries()].sort((a, b) => a[1] - b[1])[0]; LOADED.delete(old); call('unload', { key: old }).catch(() => {}) }
