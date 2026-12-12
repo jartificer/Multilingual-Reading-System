@@ -86,12 +86,15 @@ C.webRequest.onBeforeRequest.addListener(d => {
   } catch (e) {}
 }, { urls: ['*://www.youtube.com/api/timedtext*'] });
 
-/* YouTube refuses embeds that arrive without a Referer; the reader page sends none. Applies only to frames this add-on opens. */
+/* YouTube refuses embeds that arrive without a Referer ("Error 153"); the reader page sends none. As YouTube asks of apps,
+   the add-on identifies itself with an https address made of its name and store ID (the same value as reader.js).
+   Applies only to frames this add-on opens. */
+const EMBEDDER = 'https://multilingual-reading-system.' + C.runtime.id.toLowerCase().replace(/[^a-z0-9-]+/g, '-') + '/';
 C.declarativeNetRequest.updateSessionRules({
   removeRuleIds: [1],
   addRules: [{
     id: 1, priority: 1,
-    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: 'https://www.youtube.com/' }] },
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: EMBEDDER }] },
     condition: { initiatorDomains: [C.runtime.id], requestDomains: ['youtube.com', 'youtube-nocookie.com'], urlFilter: '/embed/', resourceTypes: ['sub_frame'] }
   }]
 }).catch(() => {});
@@ -103,6 +106,12 @@ C.runtime.onMessage.addListener((m, sender, reply) => {
   let p;
   switch (m.type) {
     case 'timed': p = C.storage.session.get('t_' + m.vid).then(o => o['t_' + m.vid] || null); break;
+    case 'capsSeen':   // the caption file the YouTube player received (yt-hook.js), kept for the reader; newest few only
+      p = (/^[\w-]{11}$/.test(m.vid = String(m.v || '')) && typeof m.raw === 'string' && m.raw.trim()
+        ? C.storage.session.get('capsOrder').then(o => { const order = (o.capsOrder || []).filter(x => x !== m.vid).concat(m.vid), drop = order.splice(0, Math.max(0, order.length - 4));
+            return C.storage.session.remove(drop.map(x => 'c_' + x)).then(() => C.storage.session.set({ capsOrder: order, ['c_' + m.vid]: { lang: String(m.lang || '').slice(0, 20), raw: m.raw.slice(0, 5e6) } })) })
+        : Promise.resolve()).then(() => true); break;
+    case 'timedRaw': p = C.storage.session.get('c_' + m.vid).then(o => o['c_' + m.vid] || null); break;
     case 'state': if (tab) badge(tab.id, !!m.on); p = Promise.resolve(true); break;
     case 'openReader':
       p = (m.what === 'page' && tab ? fromTab(tab).then(openReader) : openReaderAt(m.what === 'lists' ? 'lists' : 'practice')).then(() => true); break;

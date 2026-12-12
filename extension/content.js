@@ -7,6 +7,18 @@
   if (vid) {
     const out = { kind: 'yt', vid, title: document.title.replace(/ - YouTube$/, '') };
     try {
+      // first the caption address the player itself requested (it carries the tokens YouTube now requires); asked
+      // from this page, as the player does, YouTube answers it, while the reader page often gets an empty track
+      const got = await X.runtime.sendMessage({ type: 'timedRaw', vid }).catch(() => null);
+      if (got && typeof got.raw === 'string' && got.raw.trim()) { out.raw = got.raw.slice(0, 5e6); out.lang = String(got.lang || '').slice(0, 20); return out }
+      const pu = await X.runtime.sendMessage({ type: 'timed', vid }).catch(() => null);
+      if (pu) {
+        const u = new URL(pu);
+        if (u.protocol === 'https:' && YT.has(u.hostname) && u.pathname === '/api/timedtext') {
+          const r = await fetch(u.href, { credentials: 'include' }), raw = r.ok ? await r.text() : '';
+          if (raw.trim()) { out.raw = raw.slice(0, 5e6); out.lang = (u.searchParams.get('lang') || '').slice(0, 20); return out }
+        }
+      }
       const want = ((await X.storage.local.get('sl')).sl || '');
       // read the caption list from YouTube's own HTML (never from page JavaScript objects, which the page controls)
       const h = await (await fetch('https://' + location.hostname + '/watch?v=' + vid, { credentials: 'include' })).text();
