@@ -2,7 +2,7 @@
 
 Read web pages, YouTube videos and Netflix shows in the language you're learning. Tap a word to see its translation
 right above it; drag across words for a phrase. Reading aids (kana/romaji, pinyin, romanisation), translation mode
-(under each paragraph or line by line), offline dictionaries, read-aloud, a reading list and flashcards.
+(under each paragraph or line by line), offline dictionaries, read-aloud and flashcards.
 
 This repository holds three versions:
 
@@ -46,13 +46,12 @@ Progress backups move freely between the two: Firefox writes them with the label
 | File | Role |
 |---|---|
 | `manifest.json` | ID, version, permissions, which scripts run where |
-| `background.js` | Toolbar button, context menus, opening the reader page, message routing |
+| `background.js` | Toolbar button, context menus, opening the practice page, message routing |
 | `bg-core.js` | Settings, language detection, online engines, reading aids, dictionaries, saved words, online voice |
 | `bg-engine.js` | On-device translation: picks, downloads, verifies and caches Mozilla's language models |
 | `lib/bergamot/engine-worker.js` | Runs Firefox's translation engine in a worker |
 | `overlay.js`, `overlay.css` | Reading mode on the page: annotations, selection, popup, translation mode, YouTube/Netflix subtitles, controls |
-| `content.js` | Extracts a page's article (or YouTube captions) for the reader view |
-| `reader.html`, `reader.js`, `reader.css` | Reader page: reading list, flashcards, dictionaries, backup |
+| `app.html`, `app.js`, `app.css` | Practice and settings page (also the options page): flashcards, saved words, settings, dictionaries, backup |
 
 ### Third-party files (unmodified)
 

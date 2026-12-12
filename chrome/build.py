@@ -21,7 +21,7 @@ DIST = ROOT / "dist"
 OUT = DIST / "chrome"
 
 SKIP_SHARED = {"manifest.json", "background.js", "README.md", "icons"}   # Firefox-only
-CHROME_FILES = ["manifest.json", "sw.js", "offscreen.html", "offscreen.js", "compat.js", "yt-hook.js", "yt-relay.js", "icons"]
+CHROME_FILES = ["manifest.json", "sw.js", "offscreen.html", "offscreen.js", "compat.js", "icons"]
 JUNK = {".DS_Store", "Thumbs.db", "__pycache__"}
 
 
@@ -43,11 +43,11 @@ def main() -> None:
     for name in CHROME_FILES:
         copy(HERE / name, OUT / name)
 
-    # the reader page needs compat.js before its own script
-    page = OUT / "reader.html"
+    # the settings / practice page needs compat.js before its own script
+    page = OUT / "app.html"
     html = page.read_text(encoding="utf-8")
-    tag = '<script src="reader.js"></script>'
-    assert html.count(tag) == 1, "reader.html: script tag not found"
+    tag = '<script src="app.js"></script>'
+    assert html.count(tag) == 1, "app.html: script tag not found"
     page.write_text(html.replace(tag, '<script src="compat.js"></script>\n    ' + tag), encoding="utf-8")
 
     version = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["version"]

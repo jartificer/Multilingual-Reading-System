@@ -1,5 +1,5 @@
 'use strict';
-/* Multilingual Reading System background services, shared by the in-page overlay and the reader page.
+/* Multilingual Reading System background services, shared by the in-page overlay and the settings / practice page (app.html).
    Everything here runs in the add-on's own (privileged) page; pages never call it directly. */
 const BX = globalThis.browser;
 const Qe = encodeURIComponent, Lc = c => c == 'zh' ? 'zh-CN' : c;
@@ -18,12 +18,12 @@ const romRu=s=>[...s.toLowerCase()].map(c=>RU[c]??c).join('');
 const isNL = s => /[^\x00-ɏ -⁯]/.test(s) && /\p{L}/u.test(s);
 const blang = l => l == 'zh-TW' ? 'zh' : l;
 
-/* ---------- settings (shared with the reader page through localStorage) ---------- */
+/* ---------- settings (shared with app.html through localStorage) ---------- */
 const FFX = /Firefox\//.test(navigator.userAgent);
 function getS() { let s = {}; try { s = JSON.parse(localStorage.getItem('pr_s') || '{}') || {} } catch {}
   const d = { sl: 'auto', tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto', tab: 'dict', ...s };
   if (!d.engUser || !['firefox', 'dict', 'google', 'mymemory', 'browser'].includes(d.eng)) d.eng = 'firefox'; return d }
-const SKEYS = new Set(['tl', 'eng', 'engUser', 'rd', 'tm', 'tg', 'tts', 'mini']);
+const SKEYS = new Set(['tl', 'eng', 'engUser', 'rd', 'tm', 'tg', 'tts', 'pm', 'mini']);
 function setS(p) { const s = getS(); for (const [k, v] of Object.entries(p || {})) if (SKEYS.has(k) && (typeof v == 'string' || typeof v == 'boolean' || typeof v == 'number')) s[k] = v;
   if (s.tl && !OKL.has(s.tl)) s.tl = 'en'; localStorage.setItem('pr_s', JSON.stringify(s)); return s }
 
@@ -75,7 +75,7 @@ async function aid(lang, mode, texts) {
   if (l == 'ja') await ensureJa();
   return texts.slice(0, 400).map(t => { t = String(t || '').slice(0, 5000); return toks(t, l).map(k => [k.s, rdg(k, l, mode)]) }) }
 
-/* ---------- offline dictionaries (stored by the reader page in IndexedDB) ---------- */
+/* ---------- offline dictionaries (imported on app.html, stored in IndexedDB) ---------- */
 const idb = () => new Promise((ok, no) => { const r = indexedDB.open('pr', 1); r.onupgradeneeded = () => r.result.createObjectStore('d', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = no });
 let DICTS = null;
 async function loadDicts() {
@@ -91,7 +91,7 @@ async function dictLookup(t, b) {
   for (const d of D) for (const c of cs) { const h = d.map.get(c.toLowerCase()); if (h) { out.push({ name: String(d.name), word: c, defs: h.slice(0, 4).map(i => defOf(d, i).slice(0, 20000)) }); break } }
   return { have: D.length > 0, out } }
 
-/* ---------- saved words (shared with the reader page) ---------- */
+/* ---------- saved words (practised on app.html) ---------- */
 const loadW = () => { try { return JSON.parse(localStorage.getItem('pr_w') || '[]') || [] } catch { return [] } };
 function wordOp(m) {
   const t = String(m.t || '').slice(0, 200), lang = String(m.lang || ''); if (!t.trim() || !OKL.has(lang)) return null;
