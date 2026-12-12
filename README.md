@@ -1,6 +1,5 @@
 # Multilingual Reading System
 
-(Formerly "Polyglot Reader". The add-on ID and file names keep the old name so existing installs and backups keep working.)
 
 Read web pages, YouTube videos and Netflix shows in the language you're learning. Tap a word to see its translation
 right above it; drag across words for a phrase. Reading aids (kana/romaji, pinyin, romanisation), translation mode
