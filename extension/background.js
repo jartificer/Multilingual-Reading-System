@@ -70,9 +70,23 @@ X.webRequest.onBeforeRequest.addListener(d => {
     if (v && /^[\w-]{11}$/.test(v) && u.pathname === '/api/timedtext') timed[v] = u.href;
   } catch (e) {}
 }, { urls: ['*://www.youtube.com/api/timedtext*'] });
+/* YouTube's caption files now only answer the player's own request (its tokens can't be reused), so keep a copy of
+   what the player receives. Newest few videos only, in memory. */
+const caps = new Map();
+if (X.webRequest.filterResponseData) X.webRequest.onBeforeRequest.addListener(d => {
+  let v; try { v = new URL(d.url).searchParams.get('v') } catch (e) { return }
+  if (d.tabId < 0 || !v || !/^[\w-]{11}$/.test(v)) return;
+  const f = X.webRequest.filterResponseData(d.requestId), parts = [];
+  f.ondata = e => { parts.push(e.data); f.write(e.data) };
+  f.onstop = () => { f.close();
+    try { const dec = new TextDecoder(); let raw = ''; for (const b of parts) raw += dec.decode(b, { stream: true }); raw += dec.decode();
+      if (raw.trim()) { caps.delete(v); caps.set(v, { lang: (new URL(d.url).searchParams.get('lang') || '').slice(0, 20), raw: raw.slice(0, 5e6) }); while (caps.size > 4) caps.delete(caps.keys().next().value) } } catch (e) {} };
+  f.onerror = () => {};
+}, { urls: ['*://www.youtube.com/api/timedtext*', '*://m.youtube.com/api/timedtext*'] }, ['blocking']);
 X.runtime.onMessage.addListener((m, sender) => {
   if (!m || typeof m.type !== 'string') return;
   if (m.type === 'timed') return Promise.resolve(timed[m.vid] || null);
+  if (m.type === 'timedRaw') return Promise.resolve(caps.get(m.vid) || null);
   if (m.type === 'pending') return;                       // meant for the reader page
   const tab = sender && sender.tab;
   if (m.type === 'state') { if (tab) badge(tab.id, !!m.on); return Promise.resolve(true) }

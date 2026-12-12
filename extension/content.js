@@ -9,6 +9,8 @@
     try {
       // first the caption address the player itself requested (it carries the tokens YouTube now requires); asked
       // from this page, as the player does, YouTube answers it, while the reader page often gets an empty track
+      const got = await X.runtime.sendMessage({ type: 'timedRaw', vid }).catch(() => null);
+      if (got && typeof got.raw === 'string' && got.raw.trim()) { out.raw = got.raw.slice(0, 5e6); out.lang = String(got.lang || '').slice(0, 20); return out }
       const pu = await X.runtime.sendMessage({ type: 'timed', vid }).catch(() => null);
       if (pu) {
         const u = new URL(pu);

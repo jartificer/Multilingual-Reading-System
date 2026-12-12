@@ -906,6 +906,9 @@ async function capFetch(u) {
   throw Error('empty caption track');
 }
 async function viaPlayer(id) {
+  // the caption file the YouTube player itself received, kept by the background (Firefox) or yt-hook.js (Chrome)
+  const got = await X.runtime.sendMessage({ type: 'timedRaw', vid: id }).catch(() => null);
+  if (got && typeof got.raw === 'string' && got.raw.trim()) return { cues: parseCaps(got.raw), lang: got.lang || undefined };
   const u = await X.runtime.sendMessage({ type: 'timed', vid: id });
   if (!u) throw Error('no captions were requested by a YouTube tab (turn on CC in the player first)');
   return { cues: await capFetch(u) };

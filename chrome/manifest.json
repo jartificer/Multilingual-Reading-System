@@ -21,6 +21,29 @@
   "background": {
     "service_worker": "sw.js"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "yt-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "yt-relay.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
   "permissions": [
     "activeTab",
     "scripting",

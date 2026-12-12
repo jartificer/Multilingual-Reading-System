@@ -21,7 +21,7 @@ DIST = ROOT / "dist"
 OUT = DIST / "chrome"
 
 SKIP_SHARED = {"manifest.json", "background.js", "README.md", "icons"}   # Firefox-only
-CHROME_FILES = ["manifest.json", "sw.js", "offscreen.html", "offscreen.js", "compat.js", "icons"]
+CHROME_FILES = ["manifest.json", "sw.js", "offscreen.html", "offscreen.js", "compat.js", "yt-hook.js", "yt-relay.js", "icons"]
 JUNK = {".DS_Store", "Thumbs.db", "__pycache__"}
 
 

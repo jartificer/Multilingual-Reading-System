@@ -106,6 +106,12 @@ C.runtime.onMessage.addListener((m, sender, reply) => {
   let p;
   switch (m.type) {
     case 'timed': p = C.storage.session.get('t_' + m.vid).then(o => o['t_' + m.vid] || null); break;
+    case 'capsSeen':   // the caption file the YouTube player received (yt-hook.js), kept for the reader; newest few only
+      p = (/^[\w-]{11}$/.test(m.vid = String(m.v || '')) && typeof m.raw === 'string' && m.raw.trim()
+        ? C.storage.session.get('capsOrder').then(o => { const order = (o.capsOrder || []).filter(x => x !== m.vid).concat(m.vid), drop = order.splice(0, Math.max(0, order.length - 4));
+            return C.storage.session.remove(drop.map(x => 'c_' + x)).then(() => C.storage.session.set({ capsOrder: order, ['c_' + m.vid]: { lang: String(m.lang || '').slice(0, 20), raw: m.raw.slice(0, 5e6) } })) })
+        : Promise.resolve()).then(() => true); break;
+    case 'timedRaw': p = C.storage.session.get('c_' + m.vid).then(o => o['c_' + m.vid] || null); break;
     case 'state': if (tab) badge(tab.id, !!m.on); p = Promise.resolve(true); break;
     case 'openReader':
       p = (m.what === 'page' && tab ? fromTab(tab).then(openReader) : openReaderAt(m.what === 'lists' ? 'lists' : 'practice')).then(() => true); break;
