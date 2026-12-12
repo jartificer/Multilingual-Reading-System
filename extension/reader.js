@@ -673,7 +673,7 @@ async function get(u) {
   if (!isYT(u) && !(await X.permissions.contains(ALL))) throw Error('permission to read websites has not been granted');
   let r;
   try {
-    r = await fetch(u, { credentials: isYT(u) ? 'include' : 'omit' });
+    r = await fetch(u, { credentials: 'omit' });   // never send the user's cookies, YouTube included
   } catch (e) {
     throw Error('could not reach the site (' + e.message + ')');
   }
@@ -892,7 +892,7 @@ async function capFetch(u) {
   if (h.protocol != 'https:' || !/^(www\.|m\.)?youtube\.com$/.test(h.hostname))
     throw Error('unexpected caption address');
   for (const x of u.includes('fmt=') ? [u] : [u + '&fmt=json3', u]) {
-    const r = await fetch(x, { credentials: 'include' });
+    const r = await fetch(x, { credentials: 'omit' });
     if (r.ok) {
       const t = await r.text();
       if (t.trim()) return parseCaps(t);

@@ -9,7 +9,7 @@
     try {
       const want = ((await X.storage.local.get('sl')).sl || '');
       // read the caption list from YouTube's own HTML (never from page JavaScript objects, which the page controls)
-      const h = await (await fetch('https://' + location.hostname + '/watch?v=' + vid, { credentials: 'include' })).text();
+      const h = await (await fetch('https://' + location.hostname + '/watch?v=' + vid, { credentials: 'omit' })).text();
       const m = h.match(/"captionTracks":(\[.*?\]),"(?:audioTracks|translationLanguages)/);
       const tracks = m ? JSON.parse(m[1]).filter(t => t && typeof t.baseUrl === 'string' && typeof t.languageCode === 'string') : [];
       if (tracks.length) {
@@ -18,7 +18,7 @@
         const base = new URL(pick.baseUrl.replace(/\\u0026/g, '&'), 'https://www.youtube.com');
         if (base.protocol === 'https:' && YT.has(base.hostname) && base.pathname === '/api/timedtext') {
           for (const suffix of ['&fmt=json3', '']) {
-            const r = await fetch(base.href + suffix, { credentials: 'include' });
+            const r = await fetch(base.href + suffix, { credentials: 'omit' });
             const raw = r.ok ? await r.text() : '';
             if (raw.trim()) { out.raw = raw.slice(0, 5e6); out.lang = pick.languageCode.slice(0, 20); break; }
           }
