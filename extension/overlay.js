@@ -6,7 +6,7 @@
 'use strict';
 if (globalThis.__PR) return globalThis.__PR.toggle();
 
-const X = globalThis.browser;
+const X = globalThis.__mrsX || globalThis.browser;   // __mrsX: Chrome build (compat.js)
 const send = (type, data) => X.runtime.sendMessage({ type, ...(data || {}) });
 const FF = /Firefox\//.test(navigator.userAgent);
 const YT = /(^|\.)youtube\.com$/.test(location.hostname);

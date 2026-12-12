@@ -347,7 +347,7 @@ function cleanDoc(d){if(!d||typeof d!='object'||!okLang(d.lang)||!Array.isArray(
  const blocks=d.blocks.slice(0,20000).filter(b=>b&&typeof b.t=='string'&&b.t.trim()).map(b=>v?{t:b.t.slice(0,5000),s:Math.max(0,num(b.s)||0),e:Math.max(0,num(b.e)||0)}:{t:b.t.slice(0,20000),h:b.h===true});if(!blocks.length)return null;
  const url=typeof d.url=='string'&&/^(https?:\/\/|paste:|sel:)/.test(d.url)?d.url.slice(0,2000):undefined;
  return{id:num(d.id)||Date.now()+Math.random(),type:v?'v':'a',vid:v?d.vid:undefined,url,title:str(d.title,300)||'Untitled',lang:d.lang,blocks,pos:Math.max(0,num(d.pos)||0)}}
-$('#ki').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(!o||o.app!='polyglot-reader')throw 0;let nw=0,nl=0,bad=0;
+$('#ki').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(!o||!['polyglot-reader','multilingual-reading-system'].includes(o.app))throw 0;let nw=0,nl=0,bad=0;
  const ws=(Array.isArray(o.words)?o.words:[]).map(cleanWord),ls=(Array.isArray(o.lib)?o.lib:[]).map(cleanDoc);bad=[...ws,...ls].filter(x=>!x).length;
  for(const w of ws.filter(Boolean)){const x=WORDS.find(y=>y.k==w.k);if(!x){WORDS.push(w);nw++;continue}const win=(w.rv||0)>(x.rv||0)||((w.rv||0)==(x.rv||0)&&(w.n||0)>(x.n||0))?w:x,lose=win===w?x:w;
   Object.assign(x,{...lose,...win,n:Math.max(w.n||0,x.n||0),at:Math.min(w.at||1e15,x.at||1e15),last:Math.max(w.last||0,x.last||0),a:win.a||lose.a,d:win.d||lose.d,c:win.c||lose.c})}

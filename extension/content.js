@@ -1,6 +1,6 @@
 /* Injected on demand into the page when the toolbar button is pressed. The value of the last expression is returned. */
 (async () => {
-  const X = browser;
+  const X = globalThis.__mrsX || globalThis.browser;
   const YT = new Set(['www.youtube.com', 'm.youtube.com', 'youtube.com']);
   const v0 = YT.has(location.hostname) && location.pathname === '/watch' && new URLSearchParams(location.search).get('v');
   const vid = /^[\w-]{11}$/.test(v0 || '') ? v0 : null;

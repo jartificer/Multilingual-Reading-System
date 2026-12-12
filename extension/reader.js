@@ -1,4 +1,4 @@
-const X = globalThis.browser || globalThis.chrome;
+const X = globalThis.__mrsX || globalThis.browser || globalThis.chrome;
 
 const $ = s => document.querySelector(s),
   E = (t, c, x) => {
@@ -2083,7 +2083,7 @@ $('#bk').onclick = () => {
 $('#kx').onclick = () => {
   const a = E('a');
   a.href = URL.createObjectURL(
-    new Blob([JSON.stringify({ app: 'polyglot-reader', v: 1, at: Date.now(), words: WORDS, lib: LIB })], {
+    new Blob([JSON.stringify({ app: globalThis.__mrsApp || 'polyglot-reader', v: 1, at: Date.now(), words: WORDS, lib: LIB })], {
       type: 'application/json',
     }),
   );
@@ -2145,7 +2145,7 @@ function cleanDoc(d) {
 $('#ki').onchange = async e => {
   try {
     const o = JSON.parse(await e.target.files[0].text());
-    if (!o || o.app != 'polyglot-reader') throw 0;
+    if (!o || !['polyglot-reader', 'multilingual-reading-system'].includes(o.app)) throw 0;   // Firefox and Chrome backups
     let nw = 0,
       nl = 0,
       bad = 0;

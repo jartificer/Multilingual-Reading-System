@@ -1,15 +1,15 @@
 # Multilingual Reading System
 
-
 Read web pages, YouTube videos and Netflix shows in the language you're learning. Tap a word to see its translation
 right above it; drag across words for a phrase. Reading aids (kana/romaji, pinyin, romanisation), translation mode
 (under each paragraph or line by line), offline dictionaries, read-aloud, a reading list and flashcards.
 
-This repository holds two versions:
+This repository holds three versions:
 
 | Folder | What it is |
 |---|---|
 | [`extension/`](extension/) | The Firefox add-on (desktop and Android). Reading mode works on the page you're viewing, keeping its look. Translation runs on your device by default, using Firefox's own translation engine and Mozilla's language models. |
+| [`chrome/`](chrome/) | The Chrome version (also works in Edge, Brave and other Chromium browsers on desktop). It shares almost all its code with the Firefox add-on; this folder holds only the Chrome-specific parts and a build script. |
 | [`web/`](web/) | The standalone version: one HTML page (`multilingual-reading-system.html`) plus a small local helper (`reader.py`) that fetches articles and YouTube captions for it. |
 
 ## Firefox add-on
@@ -31,6 +31,15 @@ This repository holds two versions:
   logo five times, then *Settings → Install extension from file*.
 
 More detail on using the add-on, on-device translation and privacy is in [`extension/README.md`](extension/README.md).
+
+## Chrome extension
+
+See [`chrome/README.md`](chrome/README.md). In short: `python3 chrome/build.py`, then load `dist/chrome` in
+`chrome://extensions` (*Developer mode* → *Load unpacked*), or upload `dist/multilingual-reading-system-<version>.zip`
+to the Chrome Web Store.
+
+Progress backups move freely between the two: Firefox writes them with the label `polyglot-reader`, Chrome with
+`multilingual-reading-system`, and both import either.
 
 ### Layout
 

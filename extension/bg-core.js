@@ -30,7 +30,7 @@ function setS(p) { const s = getS(); for (const [k, v] of Object.entries(p || {}
 /* ---------- language detection ---------- */
 async function detectLang(text, hint) {
   text = String(text || '').slice(0, 3000);
-  try { const r = await globalThis.browser.i18n.detectLanguage(text), l = r && r.languages && r.languages[0];
+  try { const r = await (globalThis.__mrsX || globalThis.browser).i18n.detectLanguage(text), l = r && r.languages && r.languages[0];
     if (l && l.percentage >= 60) { const k = l.language.toLowerCase(); if (k == 'zh-tw' || k == 'zh-hant') return 'zh-TW'; if (OKL.has(k.split('-')[0])) return k.split('-')[0] } } catch {}
   const c = String(hint || '').toLowerCase().replace('_', '-'); if (/^zh-(tw|hk|hant)/.test(c)) return 'zh-TW'; if (OKL.has(c.split('-')[0])) return c.split('-')[0];
   return detect(text) }
