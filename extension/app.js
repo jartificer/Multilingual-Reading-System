@@ -71,6 +71,7 @@ function showSettings() {
   $('#eng').value = [...$('#eng').options].some(o => o.value == S.eng) ? S.eng : 'firefox';
   $('#rd').value = S.rd || 'off';
   $('#tm').value = S.tm ? S.tg || 'par' : 'off';
+  $('#pm').value = ['cont', 'par', 'sent'].includes(S.pm) ? S.pm : 'cont';
   fillVoices();
 }
 $('#tl').onchange = e => { S.tl = e.target.value; save(); };
@@ -83,6 +84,7 @@ $('#tm').onchange = e => {
   save();
 };
 $('#tts').onchange = e => { S.tts = e.target.value; save(); };
+$('#pm').onchange = e => { S.pm = e.target.value; save(); };
 
 /* ---------- reading aid (furigana, pinyin, romanisation) on flashcards ---------- */
 const KM = {};

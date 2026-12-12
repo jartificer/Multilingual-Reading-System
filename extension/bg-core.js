@@ -23,7 +23,7 @@ const FFX = /Firefox\//.test(navigator.userAgent);
 function getS() { let s = {}; try { s = JSON.parse(localStorage.getItem('pr_s') || '{}') || {} } catch {}
   const d = { sl: 'auto', tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto', tab: 'dict', ...s };
   if (!d.engUser || !['firefox', 'dict', 'google', 'mymemory', 'browser'].includes(d.eng)) d.eng = 'firefox'; return d }
-const SKEYS = new Set(['tl', 'eng', 'engUser', 'rd', 'tm', 'tg', 'tts', 'mini']);
+const SKEYS = new Set(['tl', 'eng', 'engUser', 'rd', 'tm', 'tg', 'tts', 'pm', 'mini']);
 function setS(p) { const s = getS(); for (const [k, v] of Object.entries(p || {})) if (SKEYS.has(k) && (typeof v == 'string' || typeof v == 'boolean' || typeof v == 'number')) s[k] = v;
   if (s.tl && !OKL.has(s.tl)) s.tl = 'en'; localStorage.setItem('pr_s', JSON.stringify(s)); return s }
 

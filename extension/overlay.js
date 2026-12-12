@@ -18,12 +18,13 @@ const ENGINES = [['firefox', 'On device'], ['dict', 'Dictionary'], ['google', 'G
 const AID_LANGS = new Set(['ja', 'zh', 'zh-TW', 'ko', 'ru', 'uk', 'be', 'bg', 'mk', 'sr', 'kk', 'ky', 'mn', 'tg', 'tt']);
 const hasL = s => /\p{L}/u.test(s);
 /* text we never touch, and text that is not part of the page's reading text */
-const IGN = 'pr-ui,pr-at,pr-tr,pr-tl,pr-captr,rt,script,style,noscript,template,textarea,input,select,option,button,[contenteditable=""],[contenteditable="true"],code,pre,kbd,samp,svg,math,iframe,video,audio,canvas';
-const EXCL = 'pr-at,pr-tr,pr-tl,pr-ui,pr-captr,rt,script,style,noscript,template';
+const IGN = 'pr-ui,pr-at,pr-tr,pr-tl,pr-captr,pr-play,rt,script,style,noscript,template,textarea,input,select,option,button,[contenteditable=""],[contenteditable="true"],code,pre,kbd,samp,svg,math,iframe,video,audio,canvas';
+const EXCL = 'pr-at,pr-tr,pr-tl,pr-ui,pr-captr,pr-play,rt,script,style,noscript,template';
 const LOW = 'nav,[role=navigation],[role=menu],[role=menubar],[role=tablist],[role=toolbar],footer,aside,[aria-hidden=true],label,button,.ytp-caption-window-container,.ytp-chrome-bottom,.ytp-chrome-top,.player-timedtext,[data-uia="controls-standard"]';
 
 let ON = false, S = {}, LANG = 'en', LANG_SET = false, J = [], ANNS = [], G = null, suppressUntil = 0, bypass = false;
 let io = null, mo = null, ui = null, bar = null, sheet = null, pop = null, selLayer = null, toastEl = null, popAnn = null, RD = null;
+let PM = false, PBG = new Map();   // play mode: play buttons by block
 let BLOCKS = new Set(), TRG = new Map(), AIDB = new WeakSet(), OURS = new WeakSet();
 
 /* ---------- change journal ---------- */
@@ -226,6 +227,7 @@ const inCaptions = el => !!(el && el.closest && el.closest(SUBSEL));
 function onDown(e) {
   if (!ON || !e.isTrusted || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.isPrimary) return;
   const t = e.target; if (t.closest && t.closest('pr-ui')) return;
+  if (t.closest && t.closest('pr-play')) { e.stopPropagation(); return }
   if (t.closest && t.closest('pr-at')) { e.stopPropagation(); return }
   const w = wordAt(e.clientX, e.clientY) || subWordAt(e.clientX, e.clientY); if (!w) return;
   e.stopPropagation();
@@ -330,7 +332,7 @@ function scan(root) {
   const seen = new Set(); let n;
   while ((n = w.nextNode())) { const p = n.parentElement; if (seen.has(p)) continue; seen.add(p); const b = blockOf(n); if (!BLOCKS.has(b)) { BLOCKS.add(b); io.observe(b) } else if (AIDB.has(b) && !OURS.has(n)) aidNodes([n]) }
 }
-function onIO(entries) { for (const en of entries) if (en.isIntersecting) { const b = en.target; aidBlock(b).then(() => { if (ON) trBlock(b) }, () => {}) } }
+function onIO(entries) { for (const en of entries) if (en.isIntersecting) { const b = en.target; aidBlock(b).then(() => { if (ON) { trBlock(b); playBlock(b) } }, () => {}) } }
 function reobserve() { if (!io) return; io.disconnect(); for (const b of BLOCKS) if (b.isConnected) io.observe(b); else BLOCKS.delete(b) }
 const ours = n => OURS.has(n) || (n.nodeType === 1 && (/^PR-/.test(n.tagName) || (n.tagName === 'RUBY' && n.hasAttribute('data-pr')) || n.tagName === 'RT'));
 let moQ = [], moT = 0;
@@ -389,19 +391,67 @@ function speak(t) {
   });
 }
 function stopSpeak() { try { speechSynthesis.cancel() } catch (_) {} send('stopSpeak').catch(() => {}) }
-function stopRead() { RD = null; stopSpeak(); document.querySelectorAll('.pr-reading').forEach(b => b.classList.remove('pr-reading')); if (bar) bar.querySelector('.rd').textContent = '▶' }
-function readAloud() {
-  stopRead();
-  const blocks = [...BLOCKS].filter(b => b.isConnected && okForTr(b, joinText(ownText(b)))).sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
-  const id = RD = { i: Math.max(0, blocks.findIndex(b => b.getBoundingClientRect().bottom > 0)) };
-  bar.querySelector('.rd').textContent = '■';
-  const next = async () => {
-    if (RD !== id) return; const b = blocks[id.i++]; if (!b) return stopRead();
-    b.classList.add('pr-reading'); b.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    await speak(joinText(ownText(b)).replace(/\s+/g, ' ').trim()); b.classList.remove('pr-reading'); next();
-  };
-  next();
+/* ---------- play mode: a play button by each paragraph (or sentence); ■ stops ---------- */
+const PMODES = [['cont', 'Keep playing until stopped'], ['par', 'Play paragraph'], ['sent', 'Play sentence']];
+const pmode = () => (PMODES.some(x => x[0] === S.pm) ? S.pm : 'cont');
+const docOrder = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+const clean = t => t.replace(/\s+/g, ' ').trim();
+function mkPlay(grp, text, blk) {
+  const el = E('pr-play'); el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('translate', 'no');
+  el.title = 'Play'; el.setAttribute('aria-label', 'Play'); el._pr = { text, blk }; rec(grp, () => el.remove()); return el;
 }
+function playBlock(blk) {
+  if (!PM || PBG.has(blk) || !blk.isConnected) return PBG.get(blk) || null;
+  const nodes = ownText(blk), txt = joinText(nodes); if (!okForTr(blk, txt)) return null;
+  const grp = []; grp.btns = []; PBG.set(blk, grp);
+  if (pmode() !== 'sent') { const el = mkPlay(grp, clean(txt), blk); nodes[0].before(el); grp.btns.push(el) }
+  else {
+    const ss = sentences(txt);
+    for (let k = ss.length - 1; k >= 0; k--) {
+      const p = posIn(nodes, ss[k].s, false); if (!p) continue;
+      const at = p.o > 0 ? splitAt(p.n, p.o, grp) : p.n, el = mkPlay(grp, ss[k].text, blk); at.before(el); grp.btns.unshift(el);
+    }
+  }
+  return grp;
+}
+function playOff() { for (const g of PBG.values()) undoGroup(g); PBG.clear() }
+function setPM(on) {
+  stopRead(); PM = on; if (!on) playOff(); else reobserve();
+  const b = bar && bar.querySelector('.rd'); if (b) { b.setAttribute('aria-pressed', String(on)); b.title = on ? 'Hide the play buttons' : 'Read aloud: show a play button by each ' + (pmode() === 'sent' ? 'sentence' : 'paragraph') }
+  if (on) toast(pmode() === 'cont' ? 'Press ▶ by a paragraph to read from there until you stop it.' : pmode() === 'sent' ? 'Press ▶ by a sentence to hear it.' : 'Press ▶ by a paragraph to hear it.');
+}
+function stopRead() {
+  RD = null; stopSpeak();
+  document.querySelectorAll('.pr-reading').forEach(b => b.classList.remove('pr-reading'));
+  document.querySelectorAll('pr-play[data-on]').forEach(b => { b.removeAttribute('data-on'); b.title = 'Play'; b.setAttribute('aria-label', 'Play') });
+}
+function playing(btn, on) { if (on) btn.setAttribute('data-on', ''); else btn.removeAttribute('data-on'); btn.title = on ? 'Stop' : 'Play'; btn.setAttribute('aria-label', btn.title) }
+async function playFrom(btn) {
+  const was = btn.hasAttribute('data-on'); stopRead(); if (was) return;   // ■ stops
+  const id = RD = {};
+  if (pmode() !== 'cont') {
+    playing(btn, true); if (pmode() === 'par') btn._pr.blk.classList.add('pr-reading');
+    await speak(btn._pr.text); if (RD === id) stopRead(); return;
+  }
+  const blocks = [...BLOCKS].filter(b => b.isConnected).sort(docOrder);
+  for (let i = Math.max(0, blocks.indexOf(btn._pr.blk)); i < blocks.length && RD === id; i++) {
+    const b = blocks[i], g = b === btn._pr.blk ? PBG.get(b) : playBlock(b); if (!g || !g.btns.length) continue;
+    const el = g.btns[0]; playing(el, true); b.classList.add('pr-reading');
+    if (i > 0 && b !== btn._pr.blk) b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const ok = await speak(el._pr.text);
+    if (RD !== id) return; if (!ok) return stopRead(); playing(el, false); b.classList.remove('pr-reading');
+  }
+  if (RD === id) stopRead();
+}
+/* play buttons answer only to the user's own clicks (or Enter / Space), never to the page's scripts */
+addEventListener('click', e => {
+  const btn = ON && e.target.closest && e.target.closest('pr-play'); if (!btn) return;
+  e.preventDefault(); e.stopImmediatePropagation(); if (e.isTrusted && btn._pr) playFrom(btn);
+}, true);
+addEventListener('keydown', e => {
+  const btn = ON && (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('pr-play'); if (!btn) return;
+  e.preventDefault(); e.stopImmediatePropagation(); if (e.isTrusted && btn._pr) playFrom(btn);
+}, true);
 
 /* ---------- controls ---------- */
 let dot = null, dotT = 0;
@@ -426,6 +476,7 @@ function voiceOpts() {
 async function setSetting(patch) {
   const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
   if ('rd' in patch) rebuildAll();
+  else if ('pm' in patch) { if (PM) { stopRead(); playOff(); reobserve() } }
   else if ('tm' in patch || 'tg' in patch || 'eng' in patch || 'tl' in patch) {
     rebuildTr();
     if ('eng' in patch || 'tl' in patch) for (const a of ANNS) { a.eng = S.eng; a.force = 0; loadAnn(a) }
@@ -439,6 +490,7 @@ function buildSheet() {
     sel('Translation engine', ENGINES, ENGINES.some(x => x[0] === S.eng) ? S.eng : 'google', v => setSetting({ eng: v, engUser: true })),
     sel('Reading aid', [['off', 'Off'], ['kana', 'Kana / native script'], ['rom', 'Romaji / Latin letters']], S.rd || 'off', v => setSetting({ rd: v })),
     sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
+    sel('Read aloud', PMODES, pmode(), v => setSetting({ pm: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );
   const row = E('div', 'pr-row'), pr = E('button', 'p', 'Practice flashcards'), more = E('button', null, 'More settings');
@@ -451,12 +503,12 @@ function buildUI() {
   bar = E('div', 'pr-bar'); sheet = E('div', 'pr-sheet'); pop = E('div', 'pr-pop'); selLayer = E('div', 'pr-sel'); toastEl = E('div', 'pr-toast');
   sheet.hidden = pop.hidden = toastEl.hidden = true;
   const bs = E('button', 'q', '文A'), br = E('button', 'rd', '▶'), bh = E('button', 'q', '›'), bx = E('button', 'q', '✕');
-  bs.title = 'Settings'; br.title = 'Read aloud / stop'; bh.title = 'Hide these controls'; bx.title = 'Turn reading mode off';
+  bs.title = 'Settings'; br.title = 'Read aloud: show play buttons'; br.setAttribute('aria-pressed', 'false'); bh.title = 'Hide these controls'; bx.title = 'Turn reading mode off';
   bh.onclick = () => minimise(true);
   dot = E('button', 'pr-dot'); dot.append(E('i')); dot.title = 'Show Multilingual Reading System controls'; dot.setAttribute('aria-label', dot.title); dot.hidden = true;
   dot.onclick = () => minimise(false);
   bs.onclick = () => { if (sheet.hidden) buildSheet(); sheet.hidden = !sheet.hidden };
-  br.onclick = () => RD ? stopRead() : readAloud(); bx.onclick = () => disable();
+  br.onclick = () => setPM(!PM); bx.onclick = () => disable();
   bar.append(bs, br, bh, bx);
   ui.append(selLayer, pop, sheet, toastEl, bar, dot);
   for (const ev of ['click', 'pointerdown', 'pointerup', 'mousedown', 'keydown']) ui.addEventListener(ev, e => e.stopPropagation());
@@ -475,7 +527,7 @@ async function detectPage() {
 }
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   reobserve(); capUpdate();
 }
@@ -561,10 +613,10 @@ async function enable() {
   send('state', { on: true }).catch(() => {});
 }
 function disable() {
-  ON = false; stopRead(); closePop(); G = null;
+  ON = false; stopRead(); PM = false; closePop(); G = null;
   io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer);
   for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
   if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
@@ -576,7 +628,7 @@ function disable() {
    Remove them, so its controls don't linger under these ones. */
 function cleanupLeftovers() {
   const fix = new Set();
-  document.querySelectorAll('pr-ui, pr-captr, pr-tr, pr-tl').forEach(e => e.remove());
+  document.querySelectorAll('pr-ui, pr-captr, pr-tr, pr-tl, pr-play').forEach(e => e.remove());
   document.querySelectorAll('pr-ag').forEach(ag => { const base = ag.querySelector(':scope > pr-ab'), p = ag.parentNode; if (!p) return; if (base) while (base.firstChild) p.insertBefore(base.firstChild, ag); ag.remove(); fix.add(p) });
   document.querySelectorAll('ruby[data-pr]').forEach(r => { const p = r.parentNode; r.querySelectorAll('rt').forEach(x => x.remove()); r.replaceWith(...r.childNodes); if (p) fix.add(p) });
   document.querySelectorAll('.pr-reading').forEach(e => e.classList.remove('pr-reading'));

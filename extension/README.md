@@ -11,7 +11,9 @@ text-to-speech and flashcards. Everything runs inside the browser; no server or 
   combining or removing. Long-press a link (or Ctrl/Cmd-click) to open it. Saved words always show their saved translation.
   Choosing an engine in that popup makes it the default for later translations, until you pick another.
 * The 文A button holds the settings: text language, target language, engine (On device, Dictionary, Google, MyMemory), reading aid (kana/romaji, pinyin, …), translation mode (under each paragraph or line by line) and voice.
-  ▶ reads the page aloud from where you are; ■ stops. › hides the controls to a dot on the right edge that fades
+  ▶ shows a play button by each paragraph (or sentence); press one to hear it, and press its ■ to stop. Under
+  "Read aloud" in 文A choose *Keep playing until stopped* (goes on to the next paragraphs), *Play paragraph* or *Play sentence*.
+  Pressing another play button stops the current one and starts that one. › hides the controls to a dot on the right edge that fades
   out when you are not using the page; move the mouse or touch the screen to see it, click it to bring the controls back. ✕ (or the toolbar button) switches reading mode off and puts the
   page back exactly as it was.
 * **YouTube and Netflix:** tap words in the subtitles on the video (the video pauses), or drag across them for a phrase;
