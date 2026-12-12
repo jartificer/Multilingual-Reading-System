@@ -47,7 +47,7 @@ const TC = new Map();
 async function viaDevice(q, s, t) {
   const src = s == 'auto' ? detect(q) : s;
   try { return { t: await onDevice(q, src, t), via: 'firefox' } }
-  catch (e) { return { t: '', via: 'none', note: e instanceof NoModel ? 'There is no on-device model for ' + src + ' → ' + t + '.' : 'On-device translation is unavailable (' + String(e.message || e).slice(0, 120) + ').' } } }
+  catch (e) { return { t: '', via: 'none', why: e instanceof NoModel ? 'nomodel' : 'error', note: e instanceof NoModel ? 'There is no on-device model for ' + src + ' → ' + t + '.' : 'On-device translation is unavailable (' + String(e.message || e).slice(0, 120) + ').' } } }
 function translate(eng, q, s, t) {
   q = String(q || '').slice(0, 5000); if (!q.trim()) return Promise.resolve({ t: '', via: eng });
   if (!ENG[eng] && eng != 'firefox') eng = 'google'; if (!OKL.has(t)) t = 'en'; if (s != 'auto' && !OKL.has(s)) s = 'auto';

@@ -31,10 +31,16 @@ function vcmp(a, b) {
 const inMajor = (v, min, max) => vcmp(min + '.0a', v) <= 0 && vcmp((max + 1) + '.0a', v) > 0;
 
 /* ---- tiny evaluator for Remote Settings filter expressions (JEXL subset) ---- */
-const UA = navigator.userAgent;
+const UA = navigator.userAgent, IN_FIREFOX = /Firefox\//.test(UA);
+/* Mozilla marks some models as meant for recent Firefox versions only. Outside Firefox (the Chrome version) there
+   is no Firefox version to compare with, so the current Firefox release is estimated from the date: Firefox 140
+   shipped on 24 June 2025 and a new version follows about every four weeks. Which models the bundled engine can
+   run is decided separately, by their format version (MODEL_MAJOR_MIN/MAX). */
+const FF_VERSION = IN_FIREFOX ? UA.match(/Firefox\/([\d.]+)/)[1]
+  : Math.max(140, 139 + Math.floor((Date.now() - Date.UTC(2025, 5, 24)) / (28 * 864e5))) + '.0';
 const ENV = {
   'env.appinfo.OS': /Android/.test(UA) ? 'Android' : /Windows/.test(UA) ? 'WINNT' : /Mac OS X/.test(UA) ? 'Darwin' : 'Linux',
-  'env.channel': 'release', 'env.version': (UA.match(/Firefox\/([\d.]+)/) || [, '140.0'])[1], 'env.locale': navigator.language,
+  'env.channel': 'release', 'env.version': FF_VERSION, 'env.locale': navigator.language,
 };
 function evalFilter(src) {
   const toks = []; const re = /\s*(?:(\d+(?:\.\d+)*)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|(==|!=|<=|>=|&&|\|\||[<>!()\[\],|])|([A-Za-z_][\w.]*))/y;
@@ -81,7 +87,11 @@ async function attachmentBase() {
   try { const j = await (await fetch(RS_ROOT, { credentials: 'omit' })).json(); ATT = j.capabilities.attachments.base_url } catch (_) { ATT = 'https://firefox-settings-attachments.cdn.mozilla.net/' }
   if (!ATT.endsWith('/')) ATT += '/'; return ATT;
 }
-function pickPassing(list) { const ok = list.filter(r => passes(r) === true); return ok.length ? ok : list.filter(r => passes(r) === null) }
+function pickPassing(list) {
+  const ok = list.filter(r => passes(r) === true); if (ok.length) return ok;
+  const unknown = list.filter(r => passes(r) === null); if (unknown.length || IN_FIREFOX) return unknown;
+  return list;   // outside Firefox, a model meant for another Firefox version still runs in the bundled engine
+}
 
 /* newest complete set of files (model + vocabulary, optional shortlist) for one direction */
 async function pairFiles(src, tgt) {

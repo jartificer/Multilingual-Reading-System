@@ -165,7 +165,7 @@ async function loadAnn(a) {
   }
   setTxt(a, '…', 'load');
   try { const r = await translateText(a.eng, a.t); if (n !== a.ln) return;
-    if (r.via === 'none') return setTxt(a, 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
+    if (r.via === 'none') return setTxt(a, r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
     setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}) }
   catch (e) { if (n === a.ln) setTxt(a, '⚠ ' + String(e && e.message || e).slice(0, 80), 'err') }
 }
