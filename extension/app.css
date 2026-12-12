@@ -173,3 +173,10 @@ rt {
   padding: 5px 0;
   border-bottom: 1px solid var(--bd);
 }
+#perm {
+  background: var(--pn);
+  border: 2px solid var(--ac);
+  border-radius: 10px;
+  padding: 4px 14px 14px;
+  margin-bottom: 14px;
+}

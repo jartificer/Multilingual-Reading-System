@@ -99,7 +99,7 @@ function sanFrag(h) {
   const walk = (n, to) => { for (const c of n.childNodes) { if (c.nodeType === 3) to.append(c.textContent); else if (c.nodeType === 1) { const t = c.tagName.toLowerCase(); if (BADT.test(t)) continue; if (OKT.has(t)) { const e = document.createElement(t); walk(c, e); to.append(e) } else walk(c, to) } } };
   walk(d.body, f); return f;
 }
-function toast(msg, ms) { if (!toastEl) return; toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { toastEl.hidden = true }, ms || 6000) }
+function toast(msg, ms, act) { if (!toastEl) return; toastEl.replaceChildren(msg); if (act) { const b = E('button', 'p', act[0]); b.onclick = act[1]; toastEl.append(' ', b) } toastEl.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { toastEl.hidden = true }, ms || 6000) }
 const okSaved = w => w && w.a && (w.tl || S.tl) === S.tl;
 const engFor = e => (e === 'dict' ? 'firefox' : e);
 
@@ -148,11 +148,13 @@ function setTxt(a, txt, kind, title) {
   x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl;
 }
 let slowHint = 0, noteShown = new Set();
+const askPerm = note => toast(note, 12000, ['Allow…', () => { toastEl.hidden = true; send('openApp', { view: 'settings' }).catch(() => {}) }]);
 /* translation through the background (on-device engine, or an online one) */
 function translateText(eng, q) {
   const p = send('tr', { eng: engFor(eng), q, sl: LANG, tl: S.tl });
   if (engFor(eng) === 'firefox' && !slowHint) { const t = setTimeout(() => { if (!slowHint) { slowHint = 1; toast('Preparing on-device translation. The first time for each language pair this downloads Firefox’s language model (about 20–40 MB), then it works offline.', 9000) } }, 2500); p.finally(() => clearTimeout(t)).catch(() => {}) }
-  return p.then(r => { if (r && r.note && !noteShown.has(r.note)) { noteShown.add(r.note); toast(r.note + (r.via === 'none' ? ' Tap a translation to choose an online engine instead.' : '')) } return r });
+  return p.then(r => { if (r && r.why === 'perm') { askPerm(r.note); return r }
+    if (r && r.note && !noteShown.has(r.note)) { noteShown.add(r.note); toast(r.note + (r.via === 'none' ? ' Tap a translation to choose an online engine instead.' : '')) } return r });
 }
 async function loadAnn(a) {
   const n = a.ln = (a.ln || 0) + 1;
@@ -166,7 +168,7 @@ async function loadAnn(a) {
   }
   setTxt(a, '…', 'load');
   try { const r = await translateText(a.eng, a.t); if (n !== a.ln) return;
-    if (r.via === 'none') return setTxt(a, r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
+    if (r.via === 'none') return setTxt(a, r.why === 'perm' ? 'allow model download' : r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
     setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}) }
   catch (e) { if (n === a.ln) setTxt(a, '⚠ ' + String(e && e.message || e).slice(0, 80), 'err') }
 }
