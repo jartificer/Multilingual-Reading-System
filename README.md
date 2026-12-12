@@ -10,7 +10,7 @@ This repository holds two versions:
 | Folder | What it is |
 |---|---|
 | [`extension/`](extension/) | The Firefox add-on (desktop and Android). Reading mode works on the page you're viewing, keeping its look. Translation runs on your device by default, using Firefox's own translation engine and Mozilla's language models. |
-| [`web/`](web/) | The standalone version: one HTML page (`polyglot-reader.html`) plus a small local helper (`reader.py`) that fetches articles and YouTube captions for it. |
+| [`web/`](web/) | The standalone version: one HTML page (`multilingual-reading-system.html`) plus a small local helper (`reader.py`) that fetches articles and YouTube captions for it. |
 
 ## Firefox add-on
 
@@ -60,7 +60,7 @@ language pair and checks them against Mozilla's published hashes.
 
 ## Standalone web version
 
-* Open `web/polyglot-reader.html` directly to read pasted text or imported files.
+* Open `web/multilingual-reading-system.html` directly to read pasted text or imported files.
 * To import articles and YouTube captions by address, run the helper and use the page through it:
   ```sh
   cd web

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local helper for polyglot-reader.html (Multilingual Reading System).
+"""Local helper for multilingual-reading-system.html (Multilingual Reading System).
 Run:  python3 reader.py [port]      then open http://localhost:8000
 Serves the reader and fetches pages / YouTube captions for it (no CORS limits).
 Listens on 127.0.0.1 only; refuses non-public addresses and foreign origins."""
@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
-PAGE = Path(__file__).with_name("polyglot-reader.html")
+PAGE = Path(__file__).with_name("multilingual-reading-system.html")
 MAX = 8 * 1024 * 1024
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
