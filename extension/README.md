@@ -1,6 +1,6 @@
 # Multilingual Reading System (Firefox add-on)
 
-Read any web page or YouTube video in another language. Tap or drag words for inline translations, use offline
+Read any web page, YouTube video or Netflix show in another language. Tap or drag words for inline translations, use offline
 dictionaries (StarDict, DSL, TSV/CSV, JSON), line-by-line translation mode, transliteration (kana/romaji, pinyin, …),
 text-to-speech and flashcards. Everything runs inside the browser; no server or Python is needed.
 
@@ -18,9 +18,16 @@ text-to-speech and flashcards. Everything runs inside the browser; no server or 
   on YouTube also in the transcript panel. Translation mode adds a translated line under the subtitles, and reading aids
   (kana, pinyin, …) apply to them. The language is detected from the subtitles themselves. Netflix shows some languages
   (often Japanese, Chinese or Korean) as pictures rather than text; those can't be tapped or translated.
-* **Reader page:** right-click the toolbar button > "practice & reading list", or 文A > "Practice & reading list", for
-  flashcards, the reading list, dictionaries and backup. Right-click a page/link/selection to open it in the reader view.
-  Words you look up in reading mode appear in the same practice list.
+* **Practice and settings page:** right-click the toolbar button > "Practice flashcards" or "Settings and dictionaries",
+  or 文A > "Practice flashcards" / "More settings". It also opens from the add-on's Preferences in about:addons. It holds
+  the flashcards, the list of saved words (with an Anki export), the settings, offline dictionaries and backup.
+  Words you look up in reading mode are saved there automatically.
+
+## Permissions
+The add-on asks for no access to websites. The toolbar button uses "activeTab": clicking it lets the add-on into that
+one tab, once, so reading mode (including YouTube and Netflix subtitles) works anywhere without blanket site access.
+After a page reloads, click the button again. The only sites it may contact are the translation and voice services
+below and Mozilla's model service.
 
 ## Installing
 * **Try it now (desktop):** `about:debugging` > This Firefox > Load Temporary Add-on > choose `manifest.json`
@@ -42,7 +49,7 @@ through English), the add-on says so and translates nothing; you can then choose
 ## Privacy
 Pages are processed locally. Text is sent to an online service only when you choose it: Google or MyMemory as the
 translation engine, or "Online voice (Google)" as the voice. "Automatic" voice uses only offline voices on your device.
-Imports from the URL box are fetched without your cookies (YouTube excepted). Reading mode adds its annotations to the
+Reading mode adds its annotations to the
 page itself, so the site's own scripts can see them.
 
 Bundled: kuromoji 0.1.2 (Apache-2.0, Japanese readings), pinyin-pro 3.19.6 (MIT), fzstd 0.1.1 (MIT) and Firefox's

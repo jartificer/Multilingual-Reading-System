@@ -200,7 +200,7 @@ function openDetail(a) {
     if (pick && S.eng !== k) { S = { ...S, eng: k, engUser: true }; send('setSettings', { patch: { eng: k, engUser: true } }).then(v => { if (v) S = v }).catch(() => {}) }
     if (k === 'dict') {
       const r = await send('dict', { q: a.t, b: a.b }).catch(() => null); if (m !== n) return;
-      if (!r || !r.out.length) body.textContent = r && r.have ? 'No entry for “' + a.t + '” in your dictionaries.' : 'No dictionary yet. Add one in the reader page (Dictionaries).';
+      if (!r || !r.out.length) body.textContent = r && r.have ? 'No entry for “' + a.t + '” in your dictionaries.' : 'No dictionary yet. Add one under Dictionaries on the settings page.';
       else body.replaceChildren(...r.out.map(e => { const d = E('div', 'pr-de'); d.append(E('small', null, e.name + ' · ' + e.word)); for (const s of e.defs) { const x = E('div', 'pr-def'); if (/<[a-z][^>]*>/i.test(s)) x.append(sanFrag(s)); else x.textContent = s; d.append(x) } return d }));
       loadAnn(a);
     } else { await loadAnn(a); if (m === n) body.textContent = a.kind === 'nomodel' ? a.x.title.replace(' Tap to choose another engine.', '') + ' Choose another engine above to translate it online.' : a.txt + (a.x.title ? '\n\n' + a.x.title : '') }
@@ -407,9 +407,9 @@ function buildSheet() {
     sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );
-  const row = E('div', 'pr-row'), pr = E('button', 'p', 'Practice & reading list'), rv = E('button', null, 'Open in reader view');
-  pr.onclick = () => send('openReader', { what: 'practice' }); rv.onclick = () => send('openReader', { what: 'page' });
-  row.append(pr, rv); sheet.append(row);
+  const row = E('div', 'pr-row'), pr = E('button', 'p', 'Practice flashcards'), more = E('button', null, 'More settings');
+  pr.onclick = () => send('openApp', { view: 'practice' }); more.onclick = () => send('openApp', { view: 'settings' });
+  row.append(pr, more); sheet.append(row);
 }
 function buildUI() {
   document.querySelectorAll('pr-ui').forEach(e => e.remove());

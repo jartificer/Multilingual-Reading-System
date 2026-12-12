@@ -1,8 +1,8 @@
 # Multilingual Reading System (Chrome extension)
 
 The Chrome version of the Firefox add-on in [`../extension`](../extension). It works the same way: the toolbar
-button switches reading mode on and off in the current tab, and the reader page holds your reading list,
-flashcards, dictionaries and backups. It also runs in Edge, Brave, Vivaldi and other Chromium browsers on desktop.
+button switches reading mode on and off in the current tab, and the practice and settings page holds your
+flashcards, saved words, settings, dictionaries and backups (right-click the toolbar button, or the extension's Options). It also runs in Edge, Brave, Vivaldi and other Chromium browsers on desktop.
 Chrome on Android does not support extensions.
 
 ## How it is put together
@@ -13,9 +13,9 @@ Chrome needs differently:
 | File | Role |
 |---|---|
 | `manifest.json` | Manifest V3: permissions, service worker, PNG icons |
-| `sw.js` | Service worker: toolbar button, context menus, opening the reader page, YouTube caption URLs, message routing. Chrome's replacement for `background.js`. |
+| `sw.js` | Service worker: toolbar button, context menus, opening the practice page, message routing. Chrome's replacement for `background.js`. |
 | `offscreen.html`, `offscreen.js` | A hidden page that runs the shared `bg-engine.js` and `bg-core.js` (on-device translation, reading aids, dictionaries, saved words). A Chrome service worker can't start Web Workers or use localStorage, so these live here instead. |
-| `compat.js` | Gives the shared page scripts the `browser` object they expect, and labels backups `multilingual-reading-system` |
+| `compat.js` | Gives the shared scripts (`overlay.js`, `app.js`) the `browser` object they expect, and labels backups `multilingual-reading-system` |
 | `icons/` | PNG icons (Chrome does not accept SVG icons) |
 | `build.py` | Copies the shared files from `../extension`, adds the files above, and makes the package |
 
@@ -24,8 +24,7 @@ with Mozilla's language models downloaded the first time each language pair is u
 translation features is involved. Mozilla's attachment CDN refuses browsers whose user agent says "Chrome", so this
 version downloads the same model files from Mozilla's public model bucket on Google Cloud Storage
 (`moz-fx-translations-data--303e-prod-translations-data`, documented by [mozilla/translations](https://github.com/mozilla/translations)),
-matched to the Remote Settings record by SHA-256 and checked against Remote Settings' hashes. On the reader page, Chrome 138 and later also offer *Browser on-device*, which uses
-Chrome's built-in translator.
+matched to the Remote Settings record by SHA-256 and checked against Remote Settings' hashes.
 
 ## Build
 

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Multilingual Reading System</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body translate="no">
+    <header>
+      <h1>Multilingual Reading System</h1>
+      <nav id="nav">
+        <button data-v="practice" class="p">Practice</button><button data-v="words">Words</button
+        ><button data-v="settings">Settings</button><button data-v="dicts">Dictionaries</button
+        ><button data-v="backup">Backup</button>
+      </nav>
+    </header>
+    <main>
+      <div id="st"></div>
+
+      <section id="v-practice">
+        <div class="row"><label>Language <select id="pl"></select></label><span id="pc" class="mut"></span></div>
+        <div id="pdb"></div>
+      </section>
+
+      <section id="v-words" hidden>
+        <div class="row">
+          <label>Language <select id="wl"></select></label><button id="wx">Export as TSV (for Anki)</button>
+        </div>
+        <div id="wdb"></div>
+      </section>
+
+      <section id="v-settings" hidden>
+        <p class="mut">
+          To read a page, press the toolbar button on it: words become clickable, with translations right in the page
+          (YouTube and Netflix captions too). These settings are the same ones you can change from the 文A button there.
+        </p>
+        <div class="form">
+          <label>Translate into <select id="tl"></select></label>
+          <label
+            >Translation engine
+            <select id="eng">
+              <option value="firefox">On device</option>
+              <option value="dict">Dictionary</option>
+              <option value="google">Google</option>
+              <option value="mymemory">MyMemory</option>
+            </select></label
+          >
+          <label
+            >Reading aid
+            <select id="rd">
+              <option value="off">Off</option>
+              <option value="kana">Kana / native script</option>
+              <option value="rom">Romaji / Latin letters</option>
+            </select></label
+          >
+          <label
+            >Translation mode
+            <select id="tm">
+              <option value="off">Off</option>
+              <option value="par">Under each paragraph</option>
+              <option value="sent">Line by line</option>
+            </select></label
+          >
+          <label>Voice <select id="tts"></select></label>
+        </div>
+        <p class="mut small">
+          The voice list shows the voices for the language chosen under Practice. “On device” translation downloads
+          Mozilla's language models once and then works offline.
+        </p>
+      </section>
+
+      <section id="v-dicts" hidden>
+        <h2>Offline dictionaries</h2>
+        <div id="dl"></div>
+        <p><input type="file" id="df" multiple /></p>
+        <p class="mut small">
+          Select all files of a dictionary together. StarDict: .ifo + .idx + .dict (or .dict.dz). Also DSL (.dsl/.dsl.dz),
+          TSV/CSV (word, definition) and JSON ({"word":"definition"}). Stored in this browser.
+        </p>
+      </section>
+
+      <section id="v-backup" hidden>
+        <h2>Export / import progress</h2>
+        <p>
+          One file with your saved words and review schedule. Import it on another device to merge. Dictionaries are not
+          included; import them again there.
+        </p>
+        <p class="row">
+          <button id="kx" class="p">Export progress</button><button id="ki2">Import progress…</button
+          ><input type="file" id="ki" accept=".json" hidden />
+        </p>
+        <p id="km"></p>
+      </section>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Multilingual Reading System",
-  "version": "2.3.5",
+  "version": "2.4.0",
   "description": "Read any page, YouTube or Netflix in another language: tap words for inline translations (on device), offline dictionaries, flashcards.",
   "icons": {
     "48": "icons/icon.svg",
@@ -23,14 +23,9 @@
   },
   "permissions": [
     "activeTab",
-    "tabs",
     "storage",
     "unlimitedStorage",
     "contextMenus",
-    "webRequest",
-    "webRequestBlocking",
-    "*://*.youtube.com/*",
-    "*://*.youtube-nocookie.com/*",
     "https://translate.googleapis.com/*",
     "https://api.mymemory.translated.net/*",
     "https://translate.google.com/*",
@@ -49,11 +44,12 @@
     "persistent": true
   },
   "browser_action": {
-    "default_title": "Multilingual Reading System: reading mode on/off",
+    "default_title": "Multilingual Reading System: reading mode on/off (right-click for practice and settings)",
     "default_icon": "icons/icon.svg"
   },
-  "optional_permissions": [
-    "<all_urls>"
-  ],
+  "options_ui": {
+    "page": "app.html",
+    "open_in_tab": true
+  },
   "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
 }

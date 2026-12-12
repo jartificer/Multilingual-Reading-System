@@ -1,0 +1,852 @@
+'use strict';
+/* Multilingual Reading System: settings and flashcard practice.
+   Saved words (pr_w) and settings (pr_s) live in this add-on's localStorage, which the background
+   services (bg-core.js) share, so words saved in reading mode show up here. */
+const X = globalThis.__mrsX || globalThis.browser || globalThis.chrome;
+
+const $ = s => document.querySelector(s),
+  E = (t, c, x) => {
+    const e = document.createElement(t);
+    if (c) e.className = c;
+    if (x != null) e.textContent = x;
+    return e;
+  };
+let S = { sl: 'auto', tl: 'en', eng: 'firefox', rd: 'off', tm: false, tg: 'par', tts: 'auto' };
+try {
+  Object.assign(S, JSON.parse(localStorage.getItem('pr_s') || '{}') || {});
+} catch {}
+if (!S.engUser) S.eng = 'firefox';
+const save = () => localStorage.setItem('pr_s', JSON.stringify(S));
+let KT,
+  PY,
+  DICTS = [];
+const st = t => ($('#st').textContent = t);
+const CODES =
+    'af sq am ar hy as ay az bm eu be bn bho bs bg ca ceb ny zh zh-TW co hr cs da dv doi nl en eo et ee tl fi fr fy gl ka de el gn gu ht ha haw he hi hmn hu is ig ilo id ga it ja jv kn kk km rw gom ko kri ku ckb ky lo la lv ln lt lg lb mk mai mg ms ml mt mi mr mni-Mtei lus mn my ne no or om ps fa pl pt pa qu ro ru sm sa gd nso sr st sn sd si sk sl so es su sw sv tg ta tt te th ti ts tr tk ak uk ur ug uz vi cy xh yi yo zu'.split(
+      ' ',
+    ),
+  NM = { zh: 'Chinese (Simplified) – 中文', 'zh-TW': 'Chinese (Traditional) – 繁體中文' };
+const LG = CODES.map(c => {
+  let n = NM[c] || c;
+  if (!NM[c])
+    try {
+      const en = new Intl.DisplayNames(['en'], { type: 'language' }).of(c),
+        nat = new Intl.DisplayNames([c], { type: 'language' }).of(c);
+      n = en;
+      if (nat && nat.toLowerCase() != en.toLowerCase() && nat != c) n += ' – ' + nat;
+    } catch {}
+  return [c, n];
+}).sort((a, b) => a[1].localeCompare(b[1], 'en'));
+const bl = l => (l == 'zh-TW' ? 'zh' : l),
+  lname = c => (LG.find(x => x[0] == c) || [c, c])[1],
+  isNL = s => /[^\x00-ɏ -⁯]/.test(s) && /\p{L}/u.test(s),
+  L = c => (c == 'zh' ? 'zh-CN' : c),
+  detect = t =>
+    /[぀-ヿ]/.test(t) ? 'ja' : /[가-힯]/.test(t) ? 'ko' : /[一-鿿]/.test(t) ? 'zh'
+      : /[Ѐ-ӿ]/.test(t) ? 'ru' : /[؀-ۿ]/.test(t) ? 'ar' : /[Ͱ-Ͽ]/.test(t) ? 'el'
+      : /[฀-๿]/.test(t) ? 'th' : /[ऀ-ॿ]/.test(t) ? 'hi' : 'en';
+
+/* ---------- views ---------- */
+const VIEWS = ['practice', 'words', 'settings', 'dicts', 'backup'];
+function show(v) {
+  if (!VIEWS.includes(v)) v = 'practice';
+  for (const k of VIEWS) $('#v-' + k).hidden = k != v;
+  for (const b of $('#nav').children) b.className = b.dataset.v == v ? 'p' : '';
+  if (v == 'practice') startPractice();
+  if (v == 'words') wlist();
+  if (v == 'dicts') listDicts();
+  if (v == 'backup') $('#km').textContent = '';
+  if (location.hash != '#' + v) history.replaceState(null, '', '#' + v);
+}
+for (const b of $('#nav').children) b.onclick = () => show(b.dataset.v);
+
+/* ---------- settings ---------- */
+for (const [c, n] of LG) {
+  const o = E('option', '', n);
+  o.value = c;
+  $('#tl').append(o);
+}
+function showSettings() {
+  $('#tl').value = S.tl;
+  $('#eng').value = [...$('#eng').options].some(o => o.value == S.eng) ? S.eng : 'firefox';
+  $('#rd').value = S.rd || 'off';
+  $('#tm').value = S.tm ? S.tg || 'par' : 'off';
+  fillVoices();
+}
+$('#tl').onchange = e => { S.tl = e.target.value; save(); };
+$('#eng').onchange = e => { S.eng = e.target.value; S.engUser = true; save(); };
+$('#rd').onchange = e => { S.rd = e.target.value; save(); };
+$('#tm').onchange = e => {
+  const v = e.target.value;
+  S.tm = v != 'off';
+  if (S.tm) S.tg = v;
+  save();
+};
+$('#tts').onchange = e => { S.tts = e.target.value; save(); };
+
+/* ---------- reading aid (furigana, pinyin, romanisation) on flashcards ---------- */
+const KM = {};
+'あa いi うu えe おo かka きki くku けke こko さsa しshi すsu せse そso たta ちchi つtsu てte とto なna にni ぬnu ねne のno はha ひhi ふfu へhe ほho まma みmi むmu めme もmo やya ゆyu よyo らra りri るru れre ろro わwa をo んn がga ぎgi ぐgu げge ごgo ざza じji ずzu ぜze ぞzo だda ぢji づzu でde どdo ばba びbi ぶbu べbe ぼbo ぱpa ぴpi ぷpu ぺpe ぽpo ぁa ぃi ぅu ぇe ぉo'
+  .split(' ')
+  .forEach(x => (KM[x[0]] = x.slice(1)));
+const hira = s => s.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+function romaji(k) {
+  k = hira(k);
+  let o = '',
+    g = 0;
+  for (let i = 0; i < k.length; i++) {
+    const c = k[i];
+    if (c == 'っ') {
+      g = 1;
+      continue;
+    }
+    if (c == 'ー') {
+      o += o.slice(-1);
+      continue;
+    }
+    let r = KM[c];
+    if (r == null) {
+      o += c;
+      continue;
+    }
+    if ('ゃゅょ'.includes(k[i + 1])) {
+      const v = { ゃ: 'a', ゅ: 'u', ょ: 'o' }[k[++i]];
+      r = /^(sh|ch|j)i$/.test(r) ? r.slice(0, -1) + v : r.slice(0, -1) + 'y' + v;
+    }
+    if (g) {
+      r = (r[0] == 'c' ? 't' : r[0]) + r;
+      g = 0;
+    }
+    o += r;
+  }
+  return o;
+}
+const romKo = s =>
+  [...s]
+    .map(c => {
+      const n = c.charCodeAt(0) - 44032;
+      if (n < 0 || n > 11171) return c;
+      return (
+        ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'][
+          (n / 588) | 0
+        ] +
+        [
+          'a',
+          'ae',
+          'ya',
+          'yae',
+          'eo',
+          'e',
+          'yeo',
+          'ye',
+          'o',
+          'wa',
+          'wae',
+          'oe',
+          'yo',
+          'u',
+          'wo',
+          'we',
+          'wi',
+          'yu',
+          'eu',
+          'ui',
+          'i',
+        ][((n % 588) / 28) | 0] +
+        [
+          '',
+          'k',
+          'kk',
+          'ks',
+          'n',
+          'nj',
+          'nh',
+          't',
+          'l',
+          'lg',
+          'lm',
+          'lb',
+          'ls',
+          'lt',
+          'lp',
+          'lh',
+          'm',
+          'p',
+          'ps',
+          't',
+          't',
+          'ng',
+          't',
+          't',
+          'k',
+          't',
+          'p',
+          'h',
+        ][n % 28]
+      );
+    })
+    .join('');
+const RU = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  е: 'e',
+  ё: 'yo',
+  ж: 'zh',
+  з: 'z',
+  и: 'i',
+  й: 'y',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'kh',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'shch',
+  ъ: '',
+  ы: 'y',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+  і: 'i',
+  ї: 'yi',
+  є: 'ye',
+};
+const romRu = s => [...s.toLowerCase()].map(c => RU[c] ?? c).join('');
+const LS = new Map(),
+  ld = u =>
+    LS.get(u) ||
+    (LS.set(
+      u,
+      new Promise((ok, no) => {
+        const s = E('script');
+        s.src = u;
+        s.onload = ok;
+        s.onerror = no;
+        document.head.append(s);
+      }),
+    ),
+    LS.get(u));
+async function ensure(l) {
+  if (l == 'ja' && !KT) {
+    await ld(X.runtime.getURL('lib/kuromoji/kuromoji.js'));
+    KT = await new Promise((ok, no) =>
+      kuromoji.builder({ dicPath: 'lib/kuromoji/dict/' }).build((e, t) => (e ? no(e) : ok(t))),
+    );
+  }
+  if (l == 'zh' && !PY) {
+    await ld(X.runtime.getURL('lib/pinyin-pro.js'));
+    PY = pinyinPro;
+  }
+}
+function toks(t, l) {
+  if (l == 'ja' && KT)
+    return KT.tokenize(t).map(k => ({ s: k.surface_form, r: k.reading && k.reading != '*' ? hira(k.reading) : '' }));
+  try {
+    return [...new Intl.Segmenter(l, { granularity: 'word' }).segment(t)].map(x => ({ s: x.segment }));
+  } catch {
+    return t.split(/(\s+)/).map(s => ({ s }));
+  }
+}
+function rdg(k, l) {
+  const m = S.rd;
+  if (m == 'off') return '';
+  if (l == 'ja') return k.r && (m == 'rom' ? romaji(k.r) : /[一-鿿]/.test(k.s) ? k.r : '');
+  if (!isNL(k.s)) return '';
+  if (l == 'zh') return PY ? PY.pinyin(k.s, { toneType: 'symbol' }) : '';
+  if (l == 'ko') return romKo(k.s);
+  return /[Ѐ-ӿ]/.test(k.s) ? romRu(k.s) : '';
+}
+function fill(el, t, l) {
+  el.replaceChildren(
+    ...toks(t, l).map(k => {
+      const r = rdg(k, l);
+      if (!r) return k.s;
+      const ru = E('ruby');
+      ru.append(k.s, E('rt', '', r));
+      return ru;
+    }),
+  );
+}
+
+/* ---------- translation (for flashcard answers) ---------- */
+const J = async u => {
+    const r = await fetch(u, { credentials: 'omit' });
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    return r.json();
+  },
+  Q = encodeURIComponent;
+const ENG = {
+  google: async (q, s, t) =>
+    (await J(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${s == 'auto' ? s : Q(L(s))}&tl=${Q(L(t))}&dt=t&q=${Q(q)}`))[0]
+      .map(x => x[0])
+      .join(''),
+  mymemory: async (q, s, t) =>
+    (await J(`https://api.mymemory.translated.net/get?q=${Q(q.slice(0, 480))}&langpair=${Q(L(s == 'auto' ? detect(q) : s) + '|' + L(t))}`))
+      .responseData.translatedText,
+  firefox: async (q, s, t) => {
+    const r = await X.runtime.sendMessage({ type: 'tr', eng: 'firefox', q, sl: s, tl: t });
+    if (!r) throw Error('on-device translation is unavailable');
+    if (r.via == 'none') throw Error(r.note + ' Choose another engine in Settings to translate it online.');
+    return r.t;
+  },
+};
+const EN = () => (ENG[S.eng] ? S.eng : 'firefox');
+
+/* ---------- offline dictionaries (read by the background services for the Dictionary engine) ---------- */
+/* ---------- dictionaries ---------- */
+const idb = new Promise((ok, no) => {
+  const r = indexedDB.open('pr', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('d', { keyPath: 'id' });
+  r.onsuccess = () => ok(r.result);
+  r.onerror = no;
+});
+const tx = async (m, f) => {
+  const d = await idb;
+  return new Promise((ok, no) => {
+    const q = f(d.transaction('d', m).objectStore('d'));
+    q.onsuccess = () => ok(q.result);
+    q.onerror = no;
+  });
+};
+const MAXD = 600 * 2 ** 20;
+const gz = async b => {
+  const u = new Uint8Array(b);
+  if (!(u[0] == 31 && u[1] == 139)) return b;
+  const r = new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),
+    parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await r.read();
+    if (done) break;
+    n += value.length;
+    if (n > MAXD) {
+      r.cancel().catch(() => {});
+      throw Error('file is too large when decompressed');
+    }
+    parts.push(value);
+  }
+  const o = new Uint8Array(n);
+  let p = 0;
+  for (const x of parts) {
+    o.set(x, p);
+    p += x.length;
+  }
+  return o.buffer;
+};
+function register(D) {
+  D.map = new Map();
+  D.keys.forEach((k, i) => {
+    k = k.toLowerCase();
+    (D.map.get(k) || D.map.set(k, []).get(k)).push(i);
+  });
+  DICTS = DICTS.filter(d => d.id != D.id).concat(D);
+  listDicts();
+}
+function listDicts() {
+  $('#dl').replaceChildren(
+    ...(DICTS.length ? DICTS : [{ name: 'No dictionaries yet' }]).map(D => {
+      const r = E('div', '', D.name + (D.keys ? ` (${D.keys.length.toLocaleString()} entries) ` : ' '));
+      if (D.keys) {
+        const b = E('button', '', 'Remove');
+        b.onclick = async () => {
+          await tx('readwrite', s => s.delete(D.id));
+          X.runtime.sendMessage({ type: 'dictsChanged' }).catch(() => {});
+          DICTS = DICTS.filter(x => x != D);
+          listDicts();
+        };
+        r.append(b);
+      }
+      return r;
+    }),
+  );
+}
+async function stardict(n, x) {
+  const I = {};
+  (await x.ifo.text()).split('\n').forEach(l => {
+    const i = l.indexOf('=');
+    if (i > 0) I[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+  });
+  if (!x.idx || !x.dict) throw Error('needs .idx and .dict files');
+  const idx = new DataView(await gz(await x.idx.arrayBuffer())),
+    buf = await gz(await x.dict.arrayBuffer()),
+    w = I.idxoffsetbits == 64,
+    u = new Uint8Array(idx.buffer),
+    td = new TextDecoder(),
+    keys = [],
+    off = [],
+    len = [];
+  for (let p = 0; p < u.length;) {
+    let e = p;
+    while (e < u.length && u[e]) e++;
+    if (e + 1 + (w ? 12 : 8) > u.length) break;
+    keys.push(td.decode(u.subarray(p, e)));
+    p = e + 1;
+    off.push(w ? Number(idx.getBigUint64(p)) : idx.getUint32(p));
+    p += w ? 8 : 4;
+    len.push(idx.getUint32(p));
+    p += 4;
+  }
+  return {
+    id: n,
+    name: I.bookname || n,
+    keys,
+    off: Uint32Array.from(off),
+    len: Uint32Array.from(len),
+    buf,
+    sts: I.sametypesequence || '',
+  };
+}
+async function plain(n, f) {
+  const b = await gz(await f.arrayBuffer()),
+    u = new Uint8Array(b),
+    t = new TextDecoder(u[0] == 255 && u[1] == 254 ? 'utf-16le' : u[0] == 254 && u[1] == 255 ? 'utf-16be' : 'utf-8')
+      .decode(b)
+      .replace(/^\uFEFF/, ''),
+    ext = f.name
+      .replace(/\.(dz|gz)$/i, '')
+      .split('.')
+      .pop()
+      .toLowerCase(),
+    keys = [],
+    defs = [];
+  let name = n;
+  if (ext == 'dsl') {
+    name = (t.match(/^#NAME\s+"(.*)"/m) || [])[1] || n;
+    let hw = [],
+      bd = [];
+    const fl = () => {
+      const d = bd
+        .join('\n')
+        .replace(/\[[^\]]*\]/g, '')
+        .replace(/\{\{.*?\}\}/g, '')
+        .trim();
+      hw.forEach(h => {
+        keys.push(h);
+        defs.push(d);
+      });
+      hw = [];
+      bd = [];
+    };
+    for (const l of t.split(/\r?\n/)) {
+      if (l[0] == '#' || !l.trim()) continue;
+      if (/^\s/.test(l)) bd.push(l.trim());
+      else {
+        if (bd.length) fl();
+        hw.push(l.trim().replace(/\{.*?\}/g, ''));
+      }
+    }
+    fl();
+  } else if (ext == 'json') {
+    const o = JSON.parse(t);
+    (Array.isArray(o)
+      ? o.map(x => [x.word || x.term || x.w, x.def || x.definition || x.meaning || x.d])
+      : Object.entries(o)
+    ).forEach(([k, v]) => {
+      keys.push(String(k));
+      defs.push(typeof v == 'string' ? v : JSON.stringify(v));
+    });
+  } else {
+    const sep = ext == 'csv' ? ',' : '\t';
+    t.split(/\r?\n/).forEach(l => {
+      const i = l.indexOf(sep);
+      if (i > 0) {
+        keys.push(l.slice(0, i).trim());
+        defs.push(
+          l
+            .slice(i + 1)
+            .replace(/\\n/g, '\n')
+            .trim(),
+        );
+      }
+    });
+  }
+  if (!keys.length) throw Error('no entries found');
+  return { id: n, name, keys, defs };
+}
+$('#df').onchange = async e => {
+  const g = {};
+  for (const f of e.target.files) {
+    const m = f.name.match(/^(.*?)\.(ifo|idx|dict|syn|dsl|tsv|csv|txt|json)(\.dz|\.gz)?$/i);
+    if (m) (g[m[1]] ??= {})[m[2].toLowerCase()] = f;
+  }
+  for (const [n, x] of Object.entries(g)) {
+    if (x.syn && !x.ifo) continue;
+    if (!x.ifo && !x.dsl && !x.tsv && !x.csv && !x.txt && !x.json) continue;
+    try {
+      const D = await (x.ifo ? stardict(n, x) : plain(n, x.dsl || x.tsv || x.csv || x.txt || x.json));
+      await tx('readwrite', s => s.put(D));
+      register(D);
+      X.runtime.sendMessage({ type: 'dictsChanged' }).catch(() => {});
+    } catch (err) {
+      st(n + ': ' + err.message);
+    }
+  }
+  e.target.value = '';
+};
+idb
+  .then(() => tx('readonly', s => s.getAll()))
+  .then(a => a.forEach(register))
+  .catch(() => {});
+
+/* ---------- saved words and flashcards ---------- */
+let WORDS = [],
+  Q_ = [],
+  VL = null;
+const loadWords = () => {
+  try {
+    WORDS = JSON.parse(localStorage.getItem('pr_w') || '[]') || [];
+  } catch {
+    WORDS = [];
+  }
+};
+loadWords();
+const saveW = () => {
+    try {
+      localStorage.setItem('pr_w', JSON.stringify(WORDS));
+    } catch {
+      st('Word list storage is full');
+    }
+  },
+  /* practice language: chosen in the menu, else the language of the word looked up most recently */
+  VLang = () => VL || (WORDS.length ? WORDS.reduce((a, b) => ((b.last || 0) > (a.last || 0) ? b : a)).l : S.sl != 'auto' ? S.sl : 'en'),
+  WL = () => WORDS.filter(w => w.l == VLang()),
+  dueW = () => WL().filter(w => w.due <= Date.now()),
+  okSaved = w => w && w.a && (w.tl || S.tl) == S.tl;
+function langSel(sel) {
+  const c = VLang();
+  sel.replaceChildren();
+  for (const v of new Set([c, ...WORDS.map(w => w.l)])) {
+    const o = E('option', '', lname(v));
+    o.value = v;
+    sel.append(o);
+  }
+  sel.value = c;
+}
+$('#pl').onchange = $('#wl').onchange = e => {
+  VL = e.target.value;
+  fillVoices();
+  show(e.target.id == 'pl' ? 'practice' : 'words');
+};
+const count = () => ($('#nav [data-v=practice]').textContent = `Practice (${dueW().length}/${WL().length})`);
+function grade(w, g) {
+  const D = 864e5;
+  w.rv = Date.now();
+  w.ease = w.ease || 2.5;
+  if (g == 0) {
+    w.ivl = 0;
+    w.due = Date.now() + 6e5;
+    w.ease = Math.max(1.3, w.ease - 0.2);
+  } else {
+    w.ivl = Math.round(g == 2 ? Math.max(4, (w.ivl || 1) * w.ease * 1.5) : w.ivl ? w.ivl * w.ease : 1);
+    w.due = Date.now() + w.ivl * D;
+  }
+}
+function startPractice() {
+  Q_ = dueW().sort((a, b) => a.due - b.due);
+  cards();
+}
+function cards() {
+  const box = $('#pdb');
+  langSel($('#pl'));
+  count();
+  box.replaceChildren();
+  $('#pc').textContent = Q_.length ? Q_.length + ' in this session' : '';
+  const w = Q_[0];
+  if (!w) {
+    box.append(
+      E('p', '', WL().length ? 'No cards are due right now.' : 'Words and phrases you look up in reading mode are added here automatically.'),
+    );
+    if (WL().length) {
+      const b = E('button', '', 'Review all words');
+      b.onclick = () => {
+        Q_ = WL().sort(() => Math.random() - 0.5);
+        cards();
+      };
+      box.append(b);
+    }
+    return;
+  }
+  const c = E('div', 'card'),
+    f = E('div', 'big', w.t),
+    back = E('div', 'back'),
+    row = E('div', 'row'),
+    shw = E('button', 'p', 'Show answer');
+  back.hidden = row.hidden = true;
+  ensure(bl(w.l))
+    .catch(() => {})
+    .then(() => fill(f, w.t, bl(w.l)));
+  const k = E('button', 'say', '🔊');
+  k.title = 'Listen';
+  k.onclick = () => speak(w.t, w.l);
+  c.append(f, k);
+  if (w.c) {
+    const x = E('div', 'ctx'),
+      i = w.c.toLowerCase().indexOf(w.t.toLowerCase());
+    if (i < 0) x.textContent = w.c;
+    else x.append(w.c.slice(0, i), E('b', '', w.c.slice(i, i + w.t.length)), w.c.slice(i + w.t.length));
+    c.append(x);
+  }
+  c.append(back);
+  [
+    ['Again', 0],
+    ['Good', 1],
+    ['Easy', 2],
+  ].forEach(([n, g]) => {
+    const b = E('button', g == 1 ? 'p' : '', n);
+    b.onclick = () => {
+      loadWords();   // reading mode in another tab may have changed the list
+      const x = WORDS.find(y => y.k == w.k) || w;
+      grade(x, g);
+      saveW();
+      Q_.shift();
+      if (!g) Q_.push(x);
+      Q_ = Q_.map(y => WORDS.find(z => z.k == y.k)).filter(Boolean);
+      cards();
+    };
+    row.append(b);
+  });
+  shw.onclick = async () => {
+    shw.hidden = true;
+    back.hidden = row.hidden = false;
+    back.textContent = '…';
+    if (!okSaved(w))
+      try {
+        w.a = await ENG[EN()](w.t, w.l, S.tl);
+        w.tl = S.tl;
+        const x = WORDS.find(y => y.k == w.k);
+        if (x && x !== w) Object.assign(x, { a: w.a, tl: w.tl });
+        saveW();
+      } catch (e) {
+        st(String(e.message || e));
+      }
+    back.replaceChildren(E('div', '', w.a || '(translation unavailable)'));
+    if (w.d) back.append(E('div', 'def', w.d));
+  };
+  box.append(c, shw, row);
+}
+function wlist() {
+  langSel($('#wl'));
+  count();
+  const box = $('#wdb');
+  box.replaceChildren();
+  if (!WL().length) box.append(E('p', 'mut', 'No saved words in this language yet.'));
+  WL()
+    .sort((a, b) => (b.last || 0) - (a.last || 0))
+    .forEach(w => {
+      const r = E('div', 'wr'),
+        x = E('button', '', '×');
+      x.title = 'Remove';
+      x.onclick = () => {
+        loadWords();
+        WORDS = WORDS.filter(y => y.k != w.k);
+        Q_ = Q_.filter(y => y.k != w.k);
+        saveW();
+        wlist();
+      };
+      r.append(E('span', '', w.t + (w.a ? ' — ' + w.a : '')), E('small', '', '×' + w.n), x);
+      box.append(r);
+    });
+}
+$('#wx').onclick = () => {
+  const a = E('a');
+  a.href = URL.createObjectURL(
+    new Blob([WL().map(w => [w.t, w.a || '', w.d || '', w.c || ''].map(x => x.replace(/[\t\n]+/g, ' ')).join('\t')).join('\n')], {
+      type: 'text/tab-separated-values',
+    }),
+  );
+  a.download = 'words-' + VLang() + '.tsv';
+  a.click();
+};
+
+/* ---------- text to speech: device voices (local or web) or Google online voice ---------- */
+let AU,
+  SPK = 0;
+const hasTTS = 'speechSynthesis' in window;
+function fillVoices() {
+  const sel = $('#tts'),
+    b = L(VLang()).toLowerCase().split('-')[0],
+    vs = hasTTS ? speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(b)) : [];
+  sel.replaceChildren();
+  const add = (v, n) => {
+    const o = E('option', '', n);
+    o.value = v;
+    sel.append(o);
+  };
+  add('auto', 'Automatic (this device)');
+  add('online', 'Online voice (Google)');
+  vs.forEach(v => add('v:' + v.voiceURI, v.name + (v.localService ? ' (on device)' : ' (web)')));
+  if (S.tts && ![...sel.options].some(o => o.value == S.tts)) add(S.tts, 'Voice for another language');
+  sel.value = S.tts || 'auto';
+}
+if (hasTTS) speechSynthesis.addEventListener('voiceschanged', fillVoices);
+const chunk = t => {
+  const o = [];
+  let c = '';
+  for (const x of t.match(/[^.!?。！？]+[.!?。！？]*\s*/g) || [t]) {
+    if ((c + x).length > 180 && c) {
+      o.push(c);
+      c = '';
+    }
+    c += x;
+    while (c.length > 180) {
+      o.push(c.slice(0, 180));
+      c = c.slice(180);
+    }
+  }
+  if (c.trim()) o.push(c);
+  return o;
+};
+function stopSpeak() {
+  SPK++;
+  try {
+    speechSynthesis.cancel();
+  } catch {}
+  try {
+    AU?.pause();
+  } catch {}
+  AU = null;
+}
+function speak(t, l) {
+  stopSpeak();
+  const id = SPK,
+    m = S.tts || 'auto';
+  if (m == 'online') {
+    const q = chunk(t);
+    let i = 0;
+    const nx = () => {
+      if (id != SPK || i >= q.length) return;
+      AU = new Audio(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${Q(L(l))}&q=${Q(q[i++])}`);
+      AU.referrerPolicy = 'no-referrer';
+      AU.onended = nx;
+      AU.onerror = () => id == SPK && st('Online speech failed; choose a device voice in Settings.');
+      AU.play().catch(() => AU && AU.onerror());
+    };
+    return nx();
+  }
+  if (!hasTTS) return st('This browser has no built-in voices. To use Google’s online voice, choose it in Settings.');
+  const vs = speechSynthesis.getVoices(),
+    b = L(l).toLowerCase().split('-')[0],
+    v = m.startsWith('v:') && vs.find(x => 'v:' + x.voiceURI == m && x.lang.toLowerCase().replace('_', '-').startsWith(b))
+      || vs.find(x => x.localService && x.lang.toLowerCase().replace('_', '-').startsWith(b));   // Automatic: offline voices only
+  if (!v) return st('This device has no offline voice for this language. You can choose Google’s online voice in Settings.');
+  const u = new SpeechSynthesisUtterance(t);
+  u.lang = L(l);
+  u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- export / import progress ---------- */
+$('#kx').onclick = () => {
+  loadWords();
+  const out = { app: globalThis.__mrsApp || 'polyglot-reader', v: 1, at: Date.now(), words: WORDS };
+  try {   // reading list saved by earlier versions (which had a reader view): kept in backups so it isn't lost
+    const lib = JSON.parse(localStorage.getItem('pr_l') || '[]');
+    if (Array.isArray(lib) && lib.length) out.lib = lib;
+  } catch {}
+  const a = E('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
+  a.download = 'multilingual-reading-progress-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  $('#km').textContent = `Exported ${WORDS.length} words.`;
+};
+$('#ki2').onclick = () => $('#ki').click();
+const okLang = c => typeof c == 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(c),
+  str = (v, n) => (typeof v == 'string' ? v.slice(0, n) : undefined),
+  num = v => (typeof v == 'number' && isFinite(v) ? v : undefined);
+function cleanWord(w) {
+  if (!w || typeof w != 'object' || typeof w.t != 'string' || !w.t.trim() || !okLang(w.l)) return null;
+  const t = w.t.slice(0, 200);
+  return {
+    k: w.l + '|' + t.toLowerCase(),
+    t,
+    l: w.l,
+    b: str(w.b, 200) || '',
+    c: str(w.c, 1000) || '',
+    a: str(w.a, 2000),
+    d: str(w.d, 4000),
+    tl: okLang(w.tl) ? w.tl : undefined,
+    n: Math.max(1, num(w.n) || 1),
+    at: num(w.at) || Date.now(),
+    last: num(w.last) || 0,
+    due: num(w.due) ?? Date.now(),
+    ivl: Math.max(0, num(w.ivl) || 0),
+    ease: Math.min(5, Math.max(1.3, num(w.ease) || 2.5)),
+    rv: num(w.rv),
+  };
+}
+$('#ki').onchange = async e => {
+  try {
+    const o = JSON.parse(await e.target.files[0].text());
+    if (!o || !['polyglot-reader', 'multilingual-reading-system'].includes(o.app)) throw 0;   // Firefox and Chrome backups
+    loadWords();
+    let nw = 0;
+    const ws = (Array.isArray(o.words) ? o.words : []).map(cleanWord),
+      bad = ws.filter(x => !x).length;
+    for (const w of ws.filter(Boolean)) {
+      const x = WORDS.find(y => y.k == w.k);
+      if (!x) {
+        WORDS.push(w);
+        nw++;
+        continue;
+      }
+      const win = (w.rv || 0) > (x.rv || 0) || ((w.rv || 0) == (x.rv || 0) && (w.n || 0) > (x.n || 0)) ? w : x,
+        lose = win === w ? x : w;
+      Object.assign(x, {
+        ...lose,
+        ...win,
+        n: Math.max(w.n || 0, x.n || 0),
+        at: Math.min(w.at || 1e15, x.at || 1e15),
+        last: Math.max(w.last || 0, x.last || 0),
+        a: win.a || lose.a,
+        d: win.d || lose.d,
+        c: win.c || lose.c,
+      });
+    }
+    saveW();
+    count();
+    $('#km').textContent = `Imported ${nw} new words (existing ones were merged).` + (bad ? ` Skipped ${bad} invalid entries.` : '');
+  } catch {
+    $('#km').textContent = 'That is not a Multilingual Reading System progress file.';
+  }
+  e.target.value = '';
+};
+
+/* reading mode saves words and settings through the background services (same storage) */
+addEventListener('storage', e => {
+  try {
+    if (e.key == 'pr_w') {
+      loadWords();
+      if (!$('#v-words').hidden) wlist();
+      else count();
+    } else if (e.key == 'pr_s') {
+      Object.assign(S, JSON.parse(e.newValue || '{}') || {});
+      showSettings();
+    }
+  } catch {}
+});
+/* the reading-mode panel's Practice button opens this page (or focuses it) with #practice */
+X.runtime.onMessage.addListener(m => {
+  if (m && m.type == 'showView') show(m.view);
+});
+addEventListener('hashchange', () => show(location.hash.slice(1)));
+showSettings();
+show(location.hash.slice(1));
+X.storage.local.get('appView').then(o => {
+  if (o && o.appView) {
+    X.storage.local.remove('appView');
+    show(o.appView);
+  }
+}).catch(() => {});
