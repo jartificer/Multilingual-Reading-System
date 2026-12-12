@@ -15,6 +15,9 @@ const PIVOT = 'en';
 const ALIASES = { zh: ['zh', 'zh-Hans', 'zh-CN'], 'zh-TW': ['zh-Hant', 'zh-TW'], no: ['nb', 'no', 'nn'], tl: ['tl', 'fil'], he: ['he', 'iw'] };
 
 class NoModel extends Error {}
+/* Chrome version: the model bucket is an optional host permission, granted on the settings page */
+class NeedPerm extends Error {}
+const bucketFetch = u => fetch(u, { credentials: 'omit' }).catch(e => { throw e instanceof TypeError ? new NeedPerm('permission to download Mozilla’s language models has not been given') : e });
 
 /* ---- Mozilla-style version comparison (e.g. "3.0a1" < "3.0" < "3.1") ---- */
 function vparts(v) { return String(v).split('.').map(p => { const m = /^(\d*)([^\d]*)(\d*)(.*)$/.exec(p); return [+m[1] || 0, m[2], +m[3] || 0, m[4]] }) }
@@ -130,7 +133,7 @@ const BUCKET_KEYS = { model: 'model', lex: 'lexicalShortlist', vocab: 'vocab', s
 let CATALOG = null;
 function catalog() {
   if (!CATALOG || Date.now() - CATALOG.at > 864e5) CATALOG = { at: Date.now(), p: (async () => {
-    const r = await fetch(BUCKET + 'db/models.json', { credentials: 'omit' });
+    const r = await bucketFetch(BUCKET + 'db/models.json');
     if (!r.ok) throw Error('could not get the model catalog (HTTP ' + r.status + ')');
     const byHash = new Map(), j = await r.json(), base = (j.baseUrl || BUCKET).replace(/\/?$/, '/');
     for (const list of Object.values(j.models || {})) for (const e of list || []) {
@@ -161,7 +164,7 @@ function getFile(rec, bucketUrl) {
     const cached = await fget(key).catch(() => null); if (cached) return cached;
     let buf;
     if (bucketUrl) {
-      const r = await fetch(bucketUrl, { credentials: 'omit' });
+      const r = await bucketFetch(bucketUrl);
       if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')');
       buf = await r.arrayBuffer();
       const u = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
@@ -200,7 +203,8 @@ async function ensurePair(sel) {
   const key = sel.src + '>' + sel.tgt;
   if (LOADED.has(key)) { LOADED.set(key, Date.now()); return key }
   if (!LOADING.has(key)) LOADING.set(key, (async () => {
-    const urls = IN_FIREFOX ? null : await bucketFiles(sel.files).catch(() => null);   // see BUCKET
+    const have = await Promise.all(Object.values(sel.files).map(r => fget(r.id + ':' + (r.decompressedHash || r.attachment.hash)).then(Boolean, () => false)));
+    const urls = IN_FIREFOX || have.every(Boolean) ? null : await bucketFiles(sel.files).catch(e => { if (e instanceof NeedPerm) throw e; return null });   // see BUCKET
     const buffers = {}; for (const [t, r] of Object.entries(sel.files)) buffers[t] = (await getFile(r, urls && urls[t])).slice(0);
     await call('load', { key, src: sel.src, tgt: sel.tgt, buffers, modelName: sel.files.model.name }, Object.values(buffers));
     LOADED.set(key, Date.now());

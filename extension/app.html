@@ -17,6 +17,14 @@
     </header>
     <main>
       <div id="st"></div>
+      <div id="perm" hidden>
+        <p>
+          <b>On-device translation needs one permission.</b> The first time you translate a language pair, the extension
+          downloads Mozilla’s language model for it (about 20–40 MB) from Mozilla’s model storage on
+          storage.googleapis.com. None of your text is sent.
+        </p>
+        <button id="permok" class="p">Allow model downloads</button>
+      </div>
 
       <section id="v-practice">
         <div class="row"><label>Language <select id="pl"></select></label><span id="pc" class="mut"></span></div>

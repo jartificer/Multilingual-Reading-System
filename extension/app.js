@@ -879,6 +879,12 @@ X.runtime.onMessage.addListener(m => {
   if (m && m.type == 'showView') show(m.view);
 });
 addEventListener('hashchange', () => show(location.hash.slice(1)));
+/* Chrome version: Mozilla's model storage is an optional host permission, asked for here (it needs a click) */
+const OPT = (X.runtime.getManifest().optional_host_permissions || []).filter(o => o.includes('translations-data'));
+const permCheck = () => (OPT.length && X.permissions ? X.permissions.contains({ origins: OPT }) : Promise.resolve(true)).then(ok => { $('#perm').hidden = ok }, () => {});
+$('#permok').onclick = () => X.permissions.request({ origins: OPT }).then(ok => { $('#perm').hidden = ok; if (ok) st('Done. Tap a word again to translate it on this device.') }, e => st(String(e.message || e)));
+permCheck();
+addEventListener('focus', permCheck);
 showSettings();
 show(location.hash.slice(1));
 X.storage.local.get('appView').then(o => {
