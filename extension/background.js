@@ -83,10 +83,12 @@ X.runtime.onMessage.addListener((m, sender) => {
   return handle(m);
 });
 
-/* YouTube refuses embeds that arrive without a Referer; extension pages send none. */
+/* YouTube refuses embeds that arrive without a Referer ("Error 153"); extension pages send none. As YouTube asks of apps,
+   the add-on identifies itself with an https address made of its name and store ID (the same value as reader.js). */
+const EMBEDDER = 'https://multilingual-reading-system.' + String(X.runtime.id).toLowerCase().replace(/[^a-z0-9-]+/g, '-') + '/';
 X.webRequest.onBeforeSendHeaders.addListener(d => {
   if (!String(d.originUrl || d.documentUrl || '').startsWith(X.runtime.getURL(''))) return;
   const h = d.requestHeaders.filter(x => x.name.toLowerCase() !== 'referer');
-  h.push({ name: 'Referer', value: 'https://www.youtube.com/' });
+  h.push({ name: 'Referer', value: EMBEDDER });
   return { requestHeaders: h };
 }, { urls: ['*://www.youtube.com/embed/*', '*://www.youtube-nocookie.com/embed/*'], types: ['sub_frame'] }, ['blocking', 'requestHeaders']);

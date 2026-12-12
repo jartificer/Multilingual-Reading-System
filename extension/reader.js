@@ -607,6 +607,9 @@ function render(d) {
   fillVoices();
   if (d.pos && d.type != 'v') dc.children[d.pos]?.scrollIntoView();
 }
+/* how this add-on identifies itself to YouTube's embedded player, as YouTube asks of apps without a web address:
+   an https address made of the app's name and its store ID (same value in background.js and sw.js) */
+const EMBEDDER = 'https://multilingual-reading-system.' + String(X.runtime.id).toLowerCase().replace(/[^a-z0-9-]+/g, '-') + '/';
 let ytF = null,
   ytT = 0,
   ytGot = 0;
@@ -618,7 +621,9 @@ function player(id) {
   ytF = f;
   ytT = 0;
   ytGot = 0;
-  f.src = 'https://www.youtube.com/embed/' + id + '?enablejsapi=1&rel=0&playsinline=1';
+  // YouTube shows "Error 153" unless the embedder identifies itself (see background.js / sw.js for the Referer)
+  f.src = 'https://www.youtube.com/embed/' + id + '?enablejsapi=1&rel=0&playsinline=1&widget_referrer=' + encodeURIComponent(EMBEDDER);
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
   f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
   f.allowFullscreen = true;
   vid.append(f);

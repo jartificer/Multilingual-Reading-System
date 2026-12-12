@@ -86,12 +86,15 @@ C.webRequest.onBeforeRequest.addListener(d => {
   } catch (e) {}
 }, { urls: ['*://www.youtube.com/api/timedtext*'] });
 
-/* YouTube refuses embeds that arrive without a Referer; the reader page sends none. Applies only to frames this add-on opens. */
+/* YouTube refuses embeds that arrive without a Referer ("Error 153"); the reader page sends none. As YouTube asks of apps,
+   the add-on identifies itself with an https address made of its name and store ID (the same value as reader.js).
+   Applies only to frames this add-on opens. */
+const EMBEDDER = 'https://multilingual-reading-system.' + C.runtime.id.toLowerCase().replace(/[^a-z0-9-]+/g, '-') + '/';
 C.declarativeNetRequest.updateSessionRules({
   removeRuleIds: [1],
   addRules: [{
     id: 1, priority: 1,
-    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: 'https://www.youtube.com/' }] },
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: EMBEDDER }] },
     condition: { initiatorDomains: [C.runtime.id], requestDomains: ['youtube.com', 'youtube-nocookie.com'], urlFilter: '/embed/', resourceTypes: ['sub_frame'] }
   }]
 }).catch(() => {});
