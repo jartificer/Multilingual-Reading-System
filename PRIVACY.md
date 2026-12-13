@@ -33,4 +33,5 @@ them while reading mode is on.
 
 **Contact.** Questions: open an issue at
 <https://github.com/jartificer/Multilingual-Reading-System/issues>, or write a review on the extension's page on
-addons.mozilla.org or the Chrome Web Store.
+[addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/multilingual-reading-system/) or the
+[Chrome Web Store](https://chromewebstore.google.com/detail/multilingual-reading-syst/kppbjnpgpefolfgcikonijmfgpjpkpac).

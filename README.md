@@ -8,8 +8,8 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
 
 | | |
 |---|---|
-| **Firefox** | Firefox Add-ons _(link coming once the listing is approved)_ |
-| **Chrome, Brave, Edge** | Chrome Web Store _(link coming once the listing is approved)_ |
+| **Firefox** | [Get it on Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/multilingual-reading-system/) |
+| **Chrome, Brave, Edge** | [Get it on the Chrome Web Store](https://chromewebstore.google.com/detail/multilingual-reading-syst/kppbjnpgpefolfgcikonijmfgpjpkpac) |
 
 ![Tap words on a French page to see their translations above them](docs/screenshots/french-glosses.png)
 
