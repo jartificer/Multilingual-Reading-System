@@ -26,6 +26,10 @@ version downloads the same model files from Mozilla's public model bucket on Goo
 (`moz-fx-translations-data--303e-prod-translations-data`, documented by [mozilla/translations](https://github.com/mozilla/translations)),
 matched to the Remote Settings record by SHA-256 and checked against Remote Settings' hashes.
 
+The extension asks for no host permissions at install. The model bucket is an `optional_host_permissions` entry: the
+settings page (`app.html`) shows an *Allow model downloads* button until the user grants it. Remote Settings and
+Google's translation endpoints answer cross-origin requests, so they need no host permission.
+
 ## Build
 
 ```sh
@@ -44,8 +48,8 @@ file, run the build again and press the reload button on the extension's card.
 
 1. Register at the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) (one-time fee).
 2. *New item* → upload `dist/multilingual-reading-system-<version>.zip`.
-3. Fill in the listing, the privacy tab (single purpose, a reason for each permission, data use) and a privacy
-   policy link, then submit for review.
+3. Fill in the listing, the privacy tab (single purpose, a reason for each permission, data use) and the privacy
+   policy link ([`PRIVACY.md`](../PRIVACY.md) on GitHub), then submit for review.
 4. For later versions: raise `"version"` in `chrome/manifest.json`, build, and upload the new zip on the item's
    *Package* page.
 

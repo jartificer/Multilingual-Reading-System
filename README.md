@@ -1,94 +1,125 @@
 # Multilingual Reading System
 
-Read web pages, YouTube videos and Netflix shows in the language you're learning. Tap a word to see its translation
-right above it; drag across words for a phrase. Reading aids (kana/romaji, pinyin, romanisation), translation mode
-(under each paragraph or line by line), offline dictionaries, read-aloud and flashcards.
+A browser extension for reading real web pages in the language you're learning. Click the toolbar button on any page
+and its words become tappable: the translation appears right above the word, and the page keeps its own look.
+Translation runs on your device by default, with the engine behind Firefox Translations.
 
-This repository holds three versions:
+Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and other Chromium browsers on desktop.
 
-| Folder | What it is |
+| | |
 |---|---|
-| [`extension/`](extension/) | The Firefox add-on (desktop and Android). Reading mode works on the page you're viewing, keeping its look. Translation runs on your device by default, using Firefox's own translation engine and Mozilla's language models. |
-| [`chrome/`](chrome/) | The Chrome version (also works in Edge, Brave and other Chromium browsers on desktop). It shares almost all its code with the Firefox add-on; this folder holds only the Chrome-specific parts and a build script. |
-| [`web/`](web/) | The standalone version: one HTML page (`multilingual-reading-system.html`) plus a small local helper (`reader.py`) that fetches articles and YouTube captions for it. |
+| **Firefox** | [Get it on Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/multilingual-reading-system/) |
+| **Chrome, Brave, Edge** | [Get it on the Chrome Web Store](https://chromewebstore.google.com/detail/multilingual-reading-syst/kppbjnpgpefolfgcikonijmfgpjpkpac) |
 
-## Firefox add-on
+![Tap words on a French page to see their translations above them](docs/screenshots/french-glosses.png)
 
-* **Add-on ID:** `polyglot-reader@jartificer`. Keep it unchanged in every version; Firefox and addons.mozilla.org use it
-  to recognise updates.
-* **Try it without signing (desktop):** `about:debugging` → *This Firefox* → *Load Temporary Add-on* → choose
-  `extension/manifest.json`. It's removed when Firefox restarts.
-* **Build the package:**
-  ```sh
-  cd extension
-  npx web-ext lint     # one known warning: DANGEROUS_EVAL in the unmodified kuromoji library
-  npx web-ext build    # writes web-ext-artifacts/multilingual_reading_system-<version>.zip; rename to .xpi
-  ```
-* **Release a new version:** raise `"version"` in `extension/manifest.json`, build, and upload on
-  [addons.mozilla.org Developer Hub](https://addons.mozilla.org/developers/addons) (*Upload New Version*). There is no
-  build step, minification or bundling, so answer **No** to the source-code question.
-* **Install on Android:** use the signed file from addons.mozilla.org. In Firefox: *Settings → About Firefox*, tap the
-  logo five times, then *Settings → Install extension from file*.
+## What it does
 
-More detail on using the add-on, on-device translation and privacy is in [`extension/README.md`](extension/README.md).
+- **Tap a word** to see its translation above it; tap again to hide it. Drag across words for a phrase.
+- **Translation mode** adds a translation under each paragraph, or line by line.
+- **Reading aids:** furigana or romaji for Japanese, pinyin for Chinese, romanisation for Korean and Cyrillic.
+- **YouTube and Netflix:** tap words in the subtitles on the video (it pauses), with translation mode and reading aids
+  there too.
+- **Read aloud** with your device's voices: a play button by each paragraph or sentence.
+- **Offline dictionaries:** import your own (StarDict, DSL, TSV/CSV, JSON).
+- **Flashcards:** every word you look up is saved for spaced-repetition practice, with Anki export and backups that
+  move between the Firefox and Chrome versions.
+- Switch it off with ✕ or the toolbar button, and the page is back exactly as it was.
 
-## Chrome extension
+![Japanese page with romaji and the settings panel](docs/screenshots/japanese-settings.png)
 
-See [`chrome/README.md`](chrome/README.md). In short: `python3 chrome/build.py`, then load `dist/chrome` in
-`chrome://extensions` (*Developer mode* → *Load unpacked*), or upload `dist/multilingual-reading-system-<version>.zip`
-to the Chrome Web Store.
+![Flashcard practice page](docs/screenshots/flashcards.png)
 
-Progress backups move freely between the two: Firefox writes them with the label `polyglot-reader`, Chrome with
-`multilingual-reading-system`, and both import either.
+## How to use it
 
-### Layout
+1. Open any article and click the toolbar button. Reading mode switches on in that tab.
+2. Tap words. The 文A button holds the settings: text language, target language, engine, reading aid, translation mode,
+   read-aloud and voice.
+3. For flashcards, saved words, dictionaries and backup, right-click the toolbar button and choose
+   *Practice flashcards* or *Settings and dictionaries* (also the extension's Options page).
 
-| File | Role |
-|---|---|
-| `manifest.json` | ID, version, permissions, which scripts run where |
-| `background.js` | Toolbar button, context menus, opening the practice page, message routing |
-| `bg-core.js` | Settings, language detection, online engines, reading aids, dictionaries, saved words, online voice |
-| `bg-engine.js` | On-device translation: picks, downloads, verifies and caches Mozilla's language models |
-| `lib/bergamot/engine-worker.js` | Runs Firefox's translation engine in a worker |
-| `overlay.js`, `overlay.css` | Reading mode on the page: annotations, selection, popup, translation mode, YouTube/Netflix subtitles, controls |
-| `app.html`, `app.js`, `app.css` | Practice and settings page (also the options page): flashcards, saved words, settings, dictionaries, backup |
+**Translation engines.** *On device* (the default) uses Firefox Translations' Bergamot engine, bundled with the
+extension. The first time you use a language pair it downloads that pair's model from Mozilla (about 20-40 MB), checks
+it against Mozilla's published SHA-256 hash and keeps it, so later translation works offline and your text stays on
+your device. In Chrome, the settings page asks once for permission to download models from Mozilla's model storage.
+You can also choose *Google* or *MyMemory* (online) or *Dictionary* (your imported dictionaries).
 
-### Third-party files (unmodified)
+## Permissions
 
-* `lib/kuromoji/` — kuromoji 0.1.2 (Apache-2.0), Japanese readings
-* `lib/pinyin-pro.js` — pinyin-pro 3.19.6 (MIT)
-* `lib/fzstd.js` — fzstd 0.1.1 (MIT)
-* `lib/bergamot/bergamot-translator.js` — from the Firefox source tree, `toolkit/components/translations/bergamot-translator/` (MPL-2.0)
-* `lib/bergamot/bergamot-translator.wasm` — Firefox's bergamot-translator v0.6.0, unpacked from Mozilla Remote Settings
-  record `ce71828c-5e7a-4024-8f18-03064bf0b9f0` (`translations-wasm-v2`),
-  SHA-256 `f38ef807636a7c994afedaab7ff8ffe0d590d21897f05139f747b80fd7bbe926`
+The extension has no access to websites on its own. It works only in the tab where you click its button, and only
+until that page reloads.
 
-The language models themselves are not in this repository; the add-on downloads them from Mozilla on first use of each
-language pair and checks them against Mozilla's published hashes.
-
-## Standalone web version
-
-* Open `web/multilingual-reading-system.html` directly to read pasted text or imported files.
-* To import articles and YouTube captions by address, run the helper and use the page through it:
-  ```sh
-  cd web
-  python3 reader.py        # then open http://localhost:8000
-  ```
-  The helper only listens on your own computer. Installing [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) makes YouTube
-  captions more reliable.
+| Permission | Browser | Why |
+|---|---|---|
+| `activeTab` | both | Turns reading mode on in the tab where you click the toolbar button, and only there. |
+| `scripting` | Chrome | Injects the reading-mode script into that tab when you click the button (together with `activeTab`). |
+| `storage`, `unlimitedStorage` | both | Keeps settings, saved words, the practice schedule, imported dictionaries and downloaded language models (20-40 MB per language pair) on your device. |
+| `contextMenus` | both | Adds *Practice flashcards* and *Settings and dictionaries* to the toolbar button's right-click menu. |
+| `offscreen` | Chrome | Runs the translation engine in a hidden page, because a Chrome service worker can't start Web Workers. |
+| `firefox.settings.services.mozilla.com`, `firefox-settings-attachments.cdn.mozilla.net` | Firefox | Download Mozilla's language models. |
+| `storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*` | Chrome, optional | Mozilla's public model storage. Asked for once on the settings page, used only to download language models. |
+| `translate.googleapis.com`, `api.mymemory.translated.net`, `translate.google.com` | Firefox | Google and MyMemory translation and Google's online voice, used only when you choose them. Chrome reaches these services without a host permission. |
 
 ## Privacy
 
-No accounts, no analytics, no data collected by the developer. Text is sent to an online service only when you choose
-it (Google or MyMemory as the translation engine, or Google's online voice). On-device translation keeps text on your
-device.
+No accounts, no analytics, no ads, and nothing is sent to the developer. Text goes to an online service only when you
+choose one (Google or MyMemory as the engine, or Google's online voice). Full policy: [PRIVACY.md](PRIVACY.md).
+
+## Building from source
+
+There is no build step, minification or bundling: the files in `extension/` are the source and the package.
+
+**Firefox** (needs Node.js for `web-ext`):
+
+```sh
+cd extension
+npx web-ext lint     # one known warning: DANGEROUS_EVAL in the unmodified kuromoji library
+npx web-ext build    # writes web-ext-artifacts/multilingual_reading_system-<version>.zip
+```
+
+To try it without installing: `about:debugging` → *This Firefox* → *Load Temporary Add-on* → choose
+`extension/manifest.json`. It stays until Firefox restarts.
+
+**Chrome** (needs Python 3):
+
+```sh
+python3 chrome/build.py   # writes dist/chrome/ and dist/multilingual-reading-system-<version>.zip
+```
+
+To try it: `chrome://extensions` → switch on *Developer mode* → *Load unpacked* → choose `dist/chrome`.
+
+## Repository layout
+
+| Folder | What it is |
+|---|---|
+| [`extension/`](extension/) | The Firefox add-on, and the code shared with the Chrome version. |
+| [`chrome/`](chrome/) | Chrome-only parts (Manifest V3 manifest, service worker, offscreen page, icons) and the build script. |
+| [`web/`](web/) | An older standalone version: one HTML page plus a small local Python helper. Not needed for the extension. |
+
+Developer notes: [`extension/README.md`](extension/README.md) and [`chrome/README.md`](chrome/README.md).
+
+### Third-party files (unmodified)
+
+- `extension/lib/bergamot/bergamot-translator.wasm`: Firefox's bergamot-translator v0.6.0, from Mozilla Remote Settings
+  record `ce71828c-5e7a-4024-8f18-03064bf0b9f0` (`translations-wasm-v2`), SHA-256
+  `f38ef807636a7c994afedaab7ff8ffe0d590d21897f05139f747b80fd7bbe926`
+- `extension/lib/bergamot/bergamot-translator.js`: from the Firefox source tree,
+  `toolkit/components/translations/bergamot-translator/` (MPL-2.0)
+- `extension/lib/kuromoji/`: kuromoji 0.1.2 (Apache-2.0), Japanese readings
+- `extension/lib/pinyin-pro.js`: pinyin-pro 3.19.6 (MIT)
+- `extension/lib/fzstd.js`: fzstd 0.1.1 (MIT)
+
+The language models are not in this repository; the extension downloads them from Mozilla on first use of each language
+pair.
+
+## Feedback
+
+Bug reports and suggestions: [open an issue](https://github.com/jartificer/Multilingual-Reading-System/issues).
 
 ## Licence
 
-Multilingual Reading System's own code is licensed under the [Mozilla Public License 2.0](LICENSE). The bundled third-party files
-keep their own licences, included next to them: Firefox's translation engine (MPL-2.0, `extension/lib/bergamot/LICENSE`),
-kuromoji (Apache-2.0, `extension/lib/kuromoji/LICENSE-2.0.txt`), pinyin-pro (MIT, `extension/lib/pinyin-pro.LICENSE`)
-and fzstd (MIT, `extension/lib/fzstd.LICENSE`).
+The project's own code is licensed under the [Mozilla Public License 2.0](LICENSE). Bundled third-party files keep
+their own licences, included next to them.
 
 ## Credits
 
