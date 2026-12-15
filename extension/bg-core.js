@@ -36,10 +36,37 @@ async function detectLang(text, hint) {
   return detect(text) }
 
 /* ---------- translation engines ---------- */
-const J = async u => { const r = await fetch(u, { credentials: 'omit' }); if (!r.ok) throw Error('HTTP ' + r.status); return r.json() };
+/* Online engines get a few requests at a time, a little apart, rather than a burst: switching the engine with
+   translation mode on (or many tapped words) used to send dozens at once, and Google answers a burst with
+   HTTP 429 (too many requests). A 429 or 503 is tried again after a pause (as long as the service asks, up to 8 s). */
+const LANES = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+function lane(name, fn) {
+  const L = LANES[name] || (LANES[name] = { busy: 0, q: [], last: 0, pause: 0 });
+  return new Promise((res, rej) => {
+    L.q.push({ fn, res, rej });
+    const next = async () => {
+      if (L.busy >= 3 || !L.q.length) return;
+      const job = L.q.shift(); L.busy++;
+      const gap = Math.max(L.last + 120, L.pause) - Date.now(); L.last = Date.now() + Math.max(0, gap);
+      try { if (gap > 0) await wait(gap); job.res(await job.fn()) } catch (e) { job.rej(e) } finally { L.busy--; next() }
+    };
+    next();
+  });
+}
+async function J(u, name) {
+  for (let i = 0; ; i++) {
+    const r = await lane(name, () => fetch(u, { credentials: 'omit' }));
+    if (r.ok) return r.json();
+    if ((r.status == 429 || r.status == 503) && i < 3) {
+      const ra = +r.headers.get('retry-after'), ms = Math.min(8000, ra > 0 ? ra * 1000 : 1000 * 2 ** i);
+      const L = LANES[name]; L.pause = Math.max(L.pause, Date.now() + ms); await wait(ms); continue;
+    }
+    throw Error(r.status == 429 ? 'the service is limiting requests right now (HTTP 429), try again in a minute' : 'HTTP ' + r.status);
+  }
+}
 const ENG = {
-  google: async (q, s, t) => (await J(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${s == 'auto' ? s : Qe(Lc(s))}&tl=${Qe(Lc(t))}&dt=t&q=${Qe(q)}`))[0].map(x => x[0]).join(''),
-  mymemory: async (q, s, t) => (await J(`https://api.mymemory.translated.net/get?q=${Qe(q.slice(0, 480))}&langpair=${Qe(Lc(s == 'auto' ? detect(q) : s) + '|' + Lc(t))}`)).responseData.translatedText };
+  google: async (q, s, t) => (await J(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${s == 'auto' ? s : Qe(Lc(s))}&tl=${Qe(Lc(t))}&dt=t&q=${Qe(q)}`, 'google'))[0].map(x => x[0]).join(''),
+  mymemory: async (q, s, t) => (await J(`https://api.mymemory.translated.net/get?q=${Qe(q.slice(0, 480))}&langpair=${Qe(Lc(s == 'auto' ? detect(q) : s) + '|' + Lc(t))}`, 'mymemory')).responseData.translatedText };
 /* 'firefox' = on-device (the engine and models of Firefox Translations, see bg-engine.js).
    If there is no on-device model for the language pair, nothing is sent anywhere: the answer says so,
    and the user can choose an online engine themselves. */
