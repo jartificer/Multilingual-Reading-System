@@ -15,6 +15,9 @@ pr-at > span.ld { opacity: .55 !important; }
 pr-at > b[hidden] { display: none !important; }
 pr-at > b { display: inline-block !important; font: 700 calc(11px * var(--pr-ats, 1))/1 system-ui, sans-serif !important; padding: 1px 5px !important; margin-left: 4px !important; border: 1px solid currentColor !important; border-radius: 9px !important; vertical-align: 1px !important; }
 pr-ab { display: block !important; width: fit-content !important; margin: 0 auto !important; border-radius: 3px !important; background: rgba(14, 106, 110, .16) !important; box-shadow: 0 0 0 2px rgba(14, 106, 110, .16) !important; }
+/* with a reading aid on the page, leave room above the tapped word for its reading, so the translation sits above both
+   the word's own reading and the readings of the words next to it */
+html[data-pr-rd] pr-ab { padding-top: calc(.5em * var(--pr-rds, 1) * 1.35) !important; }
 html[data-pr-dark] pr-ab { background: rgba(89, 195, 195, .22) !important; box-shadow: 0 0 0 2px rgba(89, 195, 195, .22) !important; }
 
 /* reading aid */

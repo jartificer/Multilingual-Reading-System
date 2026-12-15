@@ -113,11 +113,14 @@ function wrapRange(sn, so, en, eo, grp) {
   let start = sn; if (so > 0) { start = splitAt(sn, so, grp); if (en === sn) en = start }
   const wrap = E('pr-ag'), at = E('pr-at'), base = E('pr-ab');
   wrap.append(at, base); at.translate = false;
-  if (start.parentNode === en.parentNode) {
-    start.parentNode.insertBefore(wrap, start);
-    let cur = start; while (cur) { const nx = cur.nextSibling; base.append(cur); if (cur === en) break; cur = nx }
+  /* a word with a reading aid is wrapped together with its reading (the whole <ruby>), so the reading stays on the word */
+  const rubyOf = n => n.parentElement && n.parentElement.closest('ruby[data-pr]');
+  const a = rubyOf(start) || start, b = rubyOf(en) || en;
+  if (a.parentNode === b.parentNode) {
+    a.parentNode.insertBefore(wrap, a);
+    let cur = a; while (cur) { const nx = cur.nextSibling; base.append(cur); if (cur === b) break; cur = nx }
   } else {
-    const r = document.createRange(); r.setStartBefore(start); r.setEndAfter(en);
+    const r = document.createRange(); r.setStartBefore(a); r.setEndAfter(b);
     const frag = r.extractContents(); r.insertNode(wrap); base.append(frag);
   }
   rec(grp, () => { if (!wrap.parentNode) return; const p = wrap.parentNode; while (base.firstChild) p.insertBefore(base.firstChild, wrap); wrap.remove() });
@@ -127,7 +130,11 @@ function annotate(blk, s, e) {
   if (e <= s) return null;
   for (const a of ANNS.filter(a => a.blk === blk)) { const [as, ae] = annIdx(a); if (as < e && ae > s) removeAnn(a, true) }
   const list = textNodes(blk), full = joinText(list);
-  const p0 = posIn(list, s, false), p1 = posIn(list, e, true); if (!p0 || !p1) return null;
+  let p0 = posIn(list, s, false), p1 = posIn(list, e, true); if (!p0 || !p1) return null;
+  /* never cut a word with a reading aid in two: take all of it */
+  const rb0 = p0.n.parentElement.closest('ruby[data-pr]'), rb1 = p1.n.parentElement.closest('ruby[data-pr]');
+  if (rb0) { const t0 = textNodes(rb0)[0]; if (t0) p0 = { n: t0, o: 0 } }
+  if (rb1) { const tl = textNodes(rb1).pop(); if (tl) p1 = { n: tl, o: tl.data.length } }
   const rg = document.createRange(); rg.setStart(p0.n, p0.o); rg.setEnd(p1.n, p1.o); const t = readable(rg.cloneContents());
   if (!t || !hasL(t)) return null;
   const grp = [], w = wrapRange(p0.n, p0.o, p1.n, p1.o, grp);
@@ -319,7 +326,7 @@ async function aidNodes(nodes, retry) {
       else { node = document.createTextNode(s); OURS.add(node) }
       made.push(node); frag.append(node);
     }
-    n.parentNode.insertBefore(frag, n); n.remove();
+    n.parentNode.insertBefore(frag, n); n.remove(); document.documentElement.setAttribute('data-pr-rd', '');
     rec(null, () => { const first = made.find(m => m.isConnected); if (!first) return; first.parentNode.insertBefore(n, first); made.forEach(m => m.remove()) });
   });
   if (again.length) return aidNodes(again, true);
@@ -562,7 +569,7 @@ async function detectPage() {
 }
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true; document.documentElement.removeAttribute('data-pr-rd');
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   reobserve(); capUpdate();
 }
@@ -703,7 +710,7 @@ function disable() {
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
   if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
-  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); removeSizes();
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); h.removeAttribute('data-pr-rd'); removeSizes();
   send('state', { on: false }).catch(() => {});
   return false;
 }
@@ -717,7 +724,7 @@ function cleanupLeftovers() {
   document.querySelectorAll('.pr-reading').forEach(e => e.classList.remove('pr-reading'));
   document.querySelectorAll('[data-pr-aid]').forEach(e => e.removeAttribute('data-pr-aid'));
   for (const p of fix) if (p.isConnected) p.normalize();
-  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark');
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); h.removeAttribute('data-pr-rd');
 }
 globalThis.__PR = { toggle() { if (ON) return disable(); enable(); return true } };
 cleanupLeftovers();
