@@ -736,13 +736,19 @@ function voicesReady() {
   });
 }
 const VREG = { en: 'en-us', fr: 'fr-fr', de: 'de-de', es: 'es-es', pt: 'pt-br', it: 'it-it', nl: 'nl-nl', ru: 'ru-ru', ja: 'ja-jp', ko: 'ko-kr', zh: 'zh-cn', ar: 'ar-sa', hi: 'hi-in', sv: 'sv-se', pl: 'pl-pl', tr: 'tr-tr' };
+const netVoice = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
+/* Firefox on Linux reads its voices from Speech Dispatcher (espeak-ng, RHVoice, Piper…), which are installed on the
+   computer, but marks all of them except "default" as not local. There, every voice that isn't a known online one
+   counts as on this device. */
+const SPEECHD = /Firefox\//.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const onDeviceVoice = v => v.localService || (SPEECHD && !netVoice(v));
+const voiceLabel = v => v.name + (onDeviceVoice(v) ? ' (on device)' : ' (online)');
 function autoVoice(vs, lang) {
   const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
   const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
   let c = vs.filter(v => { const l = norm(v); return l === b || l.startsWith(b + '-') });
-  const net = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
-  const local = c.filter(v => v.localService);
-  if (local.length) c = local; else if (vs.some(v => v.localService)) return null; else c = c.filter(v => !net(v));
+  const local = c.filter(onDeviceVoice);
+  if (local.length) c = local; else if (vs.some(onDeviceVoice)) return null; else c = c.filter(v => !netVoice(v));
   if (!c.length) return null;
   const pref = (navigator.languages || []).map(x => x.toLowerCase());
   const score = v => {
@@ -772,7 +778,7 @@ function fillVoices() {
   };
   add('auto', 'Automatic (this device)');
   add('online', 'Online voice (Google)');
-  vs.forEach(v => add('v:' + v.voiceURI, v.name + (v.localService ? ' (on device)' : ' (web)')));
+  vs.forEach(v => add('v:' + v.voiceURI, voiceLabel(v)));
   if (S.tts && ![...sel.options].some(o => o.value == S.tts)) add(S.tts, 'Voice for another language');
   sel.value = S.tts || 'auto';
 }

@@ -436,13 +436,19 @@ function voicesReady() {
   });
 }
 const VREG = { en: 'en-us', fr: 'fr-fr', de: 'de-de', es: 'es-es', pt: 'pt-br', it: 'it-it', nl: 'nl-nl', ru: 'ru-ru', ja: 'ja-jp', ko: 'ko-kr', zh: 'zh-cn', ar: 'ar-sa', hi: 'hi-in', sv: 'sv-se', pl: 'pl-pl', tr: 'tr-tr' };
+const netVoice = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
+/* Firefox on Linux reads its voices from Speech Dispatcher (espeak-ng, RHVoice, Piper…), which are installed on the
+   computer, but marks all of them except "default" as not local. There, every voice that isn't a known online one
+   counts as on this device. */
+const SPEECHD = /Firefox\//.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const onDeviceVoice = v => v.localService || (SPEECHD && !netVoice(v));
+const voiceLabel = v => v.name + (onDeviceVoice(v) ? ' (on device)' : ' (online)');
 function autoVoice(vs, lang) {
   const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
   const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
   let c = vs.filter(v => { const l = norm(v); return l === b || l.startsWith(b + '-') });
-  const net = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
-  const local = c.filter(v => v.localService);
-  if (local.length) c = local; else if (vs.some(v => v.localService)) return null; else c = c.filter(v => !net(v));
+  const local = c.filter(onDeviceVoice);
+  if (local.length) c = local; else if (vs.some(onDeviceVoice)) return null; else c = c.filter(v => !netVoice(v));
   if (!c.length) return null;
   const pref = (navigator.languages || []).map(x => x.toLowerCase());
   const score = v => {
@@ -578,9 +584,16 @@ function sel(label, opts, val, on) {
   for (const [v, n] of opts) { const o = E('option', null, n); o.value = v; s.append(o) }
   s.value = val; s.onchange = () => on(s.value); l.append(s); return l;
 }
+/* the voice list can fill in a moment after reading mode starts (Speech Dispatcher on Linux, Chrome): update it */
+if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', () => {
+  const s = ON && sheet && !sheet.hidden && [...sheet.querySelectorAll('label')].find(l => l.firstChild && l.firstChild.textContent === 'Voice');
+  if (!s) return; const box = s.querySelector('select'), cur = box.value; box.replaceChildren();
+  for (const [v, n] of voiceOpts()) { const o = E('option', null, n); o.value = v; box.append(o) }
+  box.value = [...box.options].some(o => o.value === cur) ? cur : 'auto';
+});
 function voiceOpts() {
   const b = LANG.toLowerCase().split('-')[0], vs = 'speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(b)) : [];
-  return [['auto', 'Automatic (this device)'], ['online', 'Online voice (Google)'], ...vs.map(v => ['v:' + v.voiceURI, v.name + (v.localService ? ' (on device)' : ' (web)')])];
+  return [['auto', 'Automatic (this device)'], ['online', 'Online voice (Google)'], ...vs.map(v => ['v:' + v.voiceURI, voiceLabel(v)])];
 }
 async function setSetting(patch) {
   const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
@@ -768,6 +781,7 @@ async function enable() {
   buildUI();
   S = await send('settings').catch(() => ({ tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto' }));
   applySizes(); applyColours(); if (S.mini) minimise(true, true);
+  if ('speechSynthesis' in window) speechSynthesis.getVoices();   // starts loading the voice list
   LANG = await detectPage();
   if (!ON) return;
   io = new IntersectionObserver(onIO, { rootMargin: '300px 0px' });
