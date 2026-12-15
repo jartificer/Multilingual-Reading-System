@@ -464,7 +464,6 @@ function stepper(label, key) {
   const show = () => { const v = sizeOf(S[key]); val.textContent = v + '%'; minus.disabled = v <= SZ_MIN; plus.disabled = v >= SZ_MAX };
   const step = d => { const v = sizeOf(sizeOf(S[key]) + d); S = { ...S, [key]: v }; show(); setSetting({ [key]: v }) };
   minus.title = 'Smaller'; plus.title = 'Larger'; minus.setAttribute('aria-label', label + ': smaller'); plus.setAttribute('aria-label', label + ': larger');
-  val.title = 'Double-click for 100%'; val.ondblclick = () => step(100 - sizeOf(S[key]));
   minus.onclick = () => step(-SZ_STEP); plus.onclick = () => step(SZ_STEP);
   row.append(minus, val, plus); box.append(E('span', null, label), row); show(); return box;
 }
