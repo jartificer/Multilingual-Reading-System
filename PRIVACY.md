@@ -19,7 +19,8 @@ extension or delete them on its settings page. Backups are files you export and 
 - On-device translation (the default): the first time you use a language pair, the extension downloads that pair's
   language model from Mozilla (firefox.settings.services.mozilla.com; in Firefox also
   firefox-settings-attachments.cdn.mozilla.net; in Chrome, Mozilla's public model storage at storage.googleapis.com).
-  The request asks for the model file and contains none of your text. Translation then happens on your device.
+  It checks Mozilla's list of models once a day and, if Mozilla publishes a newer model for a pair you have, downloads
+  that too. The requests ask for model files and contain none of your text. Translation then happens on your device.
 - Google or MyMemory translation, if you choose one as the engine: the words or sentences you translate are sent to
   Google (translate.googleapis.com) or MyMemory (api.mymemory.translated.net). With translation mode on, that means
   the text of each paragraph as it comes into view, and on YouTube or Netflix each subtitle line as it appears, not

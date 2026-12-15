@@ -21,6 +21,9 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
 - **YouTube and Netflix:** tap words in the subtitles on the video (it pauses), with translation mode and reading aids
   there too.
 - **Read aloud** with your device's voices: a play button by each paragraph or sentence.
+  On Linux, Firefox uses the voices installed through Speech Dispatcher (espeak-ng, RHVoice, Piper…). Chromium,
+  Chrome and Brave use them only when started with `--enable-speech-dispatcher` (for example in
+  `~/.config/chromium-flags.conf` or `~/.config/brave-flags.conf`); otherwise choose Google's online voice.
 - **Offline dictionaries:** import your own (StarDict, DSL, TSV/CSV, JSON).
 - **Flashcards:** every word you look up is saved for spaced-repetition practice, with Anki export and backups that
   move between the Firefox and Chrome versions.
