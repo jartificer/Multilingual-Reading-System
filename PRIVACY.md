@@ -1,6 +1,6 @@
 # Multilingual Reading System: privacy policy
 
-Last updated: 13 December 2026
+Last updated: 15 December 2026
 
 This policy covers the Multilingual Reading System add-on for Firefox and extension for Chrome and other Chromium
 browsers. It has no accounts, no analytics, no advertising and no servers of its own. The developer collects no data
@@ -22,7 +22,8 @@ extension or delete them on its settings page. Backups are files you export and 
   The request asks for the model file and contains none of your text. Translation then happens on your device.
 - Google or MyMemory translation, if you choose one as the engine: the words or sentences you translate are sent to
   Google (translate.googleapis.com) or MyMemory (api.mymemory.translated.net). With translation mode on, that means
-  the text of each paragraph as it comes into view, not only the words you tap. Their own privacy policies apply.
+  the text of each paragraph as it comes into view, and on YouTube or Netflix each subtitle line as it appears, not
+  only the words you tap. Their own privacy policies apply.
 - Google online voice, if you choose "Online voice (Google)": the text read aloud is sent to Google
   (translate.google.com).
 
@@ -30,8 +31,8 @@ Model downloads and translation requests are sent without your cookies. Online v
 your browser may send Google its usual cookies for translate.google.com with it. Nothing is sent to the developer. No data is
 sold, shared with anyone else, or used for any purpose other than translating and reading aloud what you ask for.
 
-**On the page.** Reading mode adds its translations to the page you are viewing, so that site's own scripts could see
-them while reading mode is on.
+**On the page.** Reading mode adds its translations, and the text sizes and colours you chose for them, to the page you
+are viewing, so that site's own scripts could see them while reading mode is on.
 
 **Contact.** Questions: open an issue at
 <https://github.com/jartificer/Multilingual-Reading-System/issues>, or write a review on the extension's page on
