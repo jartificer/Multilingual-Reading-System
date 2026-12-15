@@ -455,6 +455,18 @@ addEventListener('keydown', e => {
   e.preventDefault(); e.stopImmediatePropagation(); if (e.isTrusted && btn._pr) playFrom(btn);
 }, true);
 
+/* ---------- text size of translations (translation mode, video subtitles) and of tapped words ---------- */
+const SIZES = [60, 75, 90, 100, 115, 130, 150, 175, 200].map(n => [String(n), n + '%' + (n === 100 ? ' (default)' : '')]);
+const sizeOf = v => (SIZES.some(x => +x[0] === +v) ? +v : 100);
+function applySizes() {
+  const h = document.documentElement;
+  h.style.setProperty('--pr-trs', String(sizeOf(S.trs) / 100)); h.style.setProperty('--pr-ats', String(sizeOf(S.ats) / 100));
+}
+function removeSizes() {
+  const h = document.documentElement; h.style.removeProperty('--pr-trs'); h.style.removeProperty('--pr-ats');
+  if (h.getAttribute('style') === '') h.removeAttribute('style');
+}
+
 /* ---------- controls ---------- */
 let dot = null, dotT = 0;
 function minimise(on, quiet) {
@@ -477,7 +489,8 @@ function voiceOpts() {
 }
 async function setSetting(patch) {
   const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
-  if ('rd' in patch) rebuildAll();
+  if ('trs' in patch || 'ats' in patch) { applySizes(); capKey = ''; capPlace() }
+  else if ('rd' in patch) rebuildAll();
   else if ('pm' in patch) { if (PM) { stopRead(); playOff(); reobserve() } }
   else if ('tm' in patch || 'tg' in patch || 'eng' in patch || 'tl' in patch) {
     rebuildTr();
@@ -492,6 +505,8 @@ function buildSheet() {
     sel('Translation engine', ENGINES, ENGINES.some(x => x[0] === S.eng) ? S.eng : 'google', v => setSetting({ eng: v, engUser: true })),
     sel('Reading aid', [['off', 'Off'], ['kana', 'Kana / native script'], ['rom', 'Romaji / Latin letters']], S.rd || 'off', v => setSetting({ rd: v })),
     sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
+    sel('Translation text size', SIZES, String(sizeOf(S.trs)), v => setSetting({ trs: +v })),
+    sel('Tapped word text size', SIZES, String(sizeOf(S.ats)), v => setSetting({ ats: +v })),
     sel('Read aloud', PMODES, pmode(), v => setSetting({ pm: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );
@@ -536,21 +551,22 @@ function rebuildAll() {
 
 /* ---------- subtitles on video sites (YouTube, Netflix) ---------- */
 const SUBS = [
-  { host: /(^|\.)youtube\.com$/, box: '#movie_player .ytp-caption-window-container', seg: '.ytp-caption-segment', win: '.caption-window', player: b => b.closest('#movie_player') },
+  { host: /(^|\.)youtube\.com$/, box: '#movie_player .ytp-caption-window-container', seg: '.ytp-caption-segment', win: '.caption-window', player: b => b.closest('#movie_player'),
+    bar: '.ytp-chrome-bottom', barHidden: pl => pl.classList.contains('ytp-autohide') || pl.classList.contains('ytp-hide-controls') },
   { host: /(^|\.)netflix\.com$/, box: '.player-timedtext', seg: '.player-timedtext-text-container', win: null,
     player: b => b.closest('[data-uia="player"], .watch-video--player-view, .watch-video, .NFPlayer') || b.parentElement },
 ].find(p => p.host.test(location.hostname)) || null;
 const SUBSEL = '.ytp-caption-window-container,.player-timedtext';
-let capPos = null, capMo = null, capEl = null, capT = 0, capLast = '', capBox = null, capTimer = 0, subLangText = '', subLangDone = false, subLangStep = 0;
+let capPos = null, capMo = null, capEl = null, capT = 0, capLast = '', capBox = null, capTimer = 0, capRaf = 0, capKey = '', capSide = 'below', subLangText = '', subLangDone = false, subLangStep = 0;
 function subSetup() {
   if (!SUBS || !ON) return;
   const box = document.querySelector(SUBS.box);
   if (!box || capBox === box) return;
-  capMo && capMo.disconnect(); capBox = box; subLangText = ''; subLangDone = LANG_SET; subLangStep = 0; capLast = '';
+  capMo && capMo.disconnect(); capBox = box; capKey = ''; subLangText = ''; subLangDone = LANG_SET; subLangStep = 0; capLast = '';
   const pl = SUBS.player(box) || box.parentElement;
   if (!capEl) { capEl = E('pr-captr'); capEl.hidden = true }
   if (getComputedStyle(pl).position === 'static') { pl.style.setProperty('position', 'relative'); capPos = pl }
-  pl.append(capEl);
+  pl.append(capEl); capLoop();
   capMo = new MutationObserver(() => { clearTimeout(capT); capT = setTimeout(capUpdate, 120) });
   capMo.observe(box, { childList: true, subtree: true, characterData: true });
   capUpdate();
@@ -573,17 +589,64 @@ function capUpdate() {
   if (text) subLanguage(text);
   if (S.rd !== 'off' && AID_LANGS.has(LANG)) for (const s of segs) if (!s.hasAttribute('data-pr-aid')) { s.setAttribute('data-pr-aid', ''); aidNodes(textNodes(s)) }
   if (!S.tm || !text) { capEl.hidden = true; capLast = ''; return }
-  const win = SUBS.win && capBox.querySelector(SUBS.win), pl = capEl.parentElement;
-  const r = win ? win.getBoundingClientRect() : subRect(segs); if (!r) { capEl.hidden = true; return }
   if (text !== capLast) { capLast = text; fillTr(capEl, text) }
-  capEl.hidden = false;
-  const tn = textNodes(capBox)[0], fs = tn && parseFloat(getComputedStyle(tn.parentElement).fontSize);
-  if (fs) capEl.style.setProperty('font-size', Math.max(14, Math.round(fs * 0.75)) + 'px', 'important');
-  const pr = pl.getBoundingClientRect(), w = Math.min(pr.width, Math.max(r.width, pr.width * 0.4));
-  capEl.style.setProperty('left', Math.max(0, Math.min((r.left + r.right) / 2 - pr.left - w / 2, pr.width - w)) + 'px', 'important');
-  capEl.style.setProperty('width', w + 'px', 'important');
-  const below = r.bottom - pr.top + 4, h = capEl.offsetHeight;
-  capEl.style.setProperty('top', (below + h < pr.height ? below : Math.max(0, r.top - pr.top - h - 4)) + 'px', 'important');
+  capEl.hidden = false; capKey = ''; capPlace();
+}
+/* The translated line sits just below the original subtitle (or just above it when there is no room below),
+   always inside the player and never over the original. It is placed again on every frame in which anything
+   it depends on moved: the subtitle (the site moves it when its controls show, and YouTube lets you drag it),
+   the player (resize, theatre mode, full screen, mini player) or the translation's own text. */
+function capRects(pl) {
+  const segs = [...capBox.querySelectorAll(SUBS.seg)], win = SUBS.win && capBox.querySelector(SUBS.win);
+  let r = subRect(segs);
+  if (r && win) { const q = win.getBoundingClientRect(); if (q.width && q.height) r = { left: Math.min(r.left, q.left), top: Math.min(r.top, q.top), right: Math.max(r.right, q.right), bottom: Math.max(r.bottom, q.bottom) } }
+  if (!r) return null; r.width = r.right - r.left;
+  const p = pl.getBoundingClientRect(); if (p.width < 40 || p.height < 40) return null;
+  const b = { left: p.left + pl.clientLeft, top: p.top + pl.clientTop, right: p.right, bottom: p.bottom };
+  /* YouTube's control bar, while it shows, is not part of the picture */
+  const bar = SUBS.bar && !SUBS.barHidden(pl) && pl.querySelector(SUBS.bar), bq = bar && bar.getBoundingClientRect();
+  if (bq && bq.height && bq.top > b.top + p.height / 2 && bq.top < b.bottom && r.bottom <= bq.top + 2) b.bottom = bq.top;
+  const tn = textNodes(capBox)[0], fs = parseFloat(getComputedStyle(tn ? tn.parentElement : capBox).fontSize) || 16;
+  return { r, b, ox: b.left, oy: b.top, fs };
+}
+function capPlace() {
+  if (!capEl || capEl.hidden || !capBox || !capBox.isConnected) return;
+  const pl = SUBS.player(capBox) || capBox.parentElement; if (!pl) return;
+  if (capEl.parentElement !== pl) { if (getComputedStyle(pl).position === 'static') { pl.style.setProperty('position', 'relative'); capPos = pl } pl.append(capEl) }
+  const g = capRects(pl); if (!g) { capEl.style.setProperty('visibility', 'hidden', 'important'); return }
+  const { r, b } = g, k = [r.left, r.top, r.right, r.bottom, b.left, b.top, b.right, b.bottom, g.fs, S.trs, capEl.textContent].map(x => typeof x === 'number' ? Math.round(x) : x).join('|');
+  if (k === capKey) return; capKey = k;
+  const st = (n, v) => capEl.style.setProperty(n, v, 'important'), GAP = 4, PAD = 4;
+  const W = Math.max(40, b.right - b.left - 2 * PAD), space = { below: b.bottom - r.bottom - GAP - PAD, above: r.top - b.top - GAP - PAD };
+  const order = capSide === 'above' ? ['above', 'below'] : ['below', 'above'];
+  const f0 = Math.max(12, g.fs * 0.75) * (sizeOf(S.trs) / 100), fMin = Math.min(f0, Math.max(9, f0 * 0.6));
+  st('visibility', 'visible'); st('max-height', 'none'); st('overflow', 'visible');
+  let fit = null;
+  /* first the size you chose, then wider (fewer lines), then a smaller font, until it fits beside the subtitle */
+  for (let f = f0; !fit; f = Math.max(fMin, f * 0.88)) {
+    st('font-size', f.toFixed(1) + 'px');
+    for (const w of [Math.min(W, Math.max(r.width, W * 0.5)), W]) {
+      st('width', w + 'px'); const h = capEl.offsetHeight;
+      const side = order.find(sd => h <= space[sd]); if (side) { fit = { w, h, side }; break }
+    }
+    if (f === fMin && !fit) break;
+  }
+  if (!fit) {   /* nothing fits: use the larger gap and cut the text there, rather than cover the subtitle or leave the video */
+    const side = space.below >= space.above ? 'below' : 'above', h = Math.max(0, space[side]);
+    st('width', W + 'px'); st('max-height', h + 'px'); st('overflow', 'hidden'); fit = { w: W, h, side };
+    if (h < 8) st('visibility', 'hidden');
+  }
+  capSide = fit.side;
+  const cx = (r.left + r.right) / 2 - g.ox, left = Math.max(PAD, Math.min(cx - fit.w / 2, b.right - b.left - fit.w - PAD));
+  const top = fit.side === 'below' ? r.bottom - g.oy + GAP : r.top - g.oy - GAP - fit.h;
+  st('left', left + 'px'); st('top', top + 'px');
+}
+function capLoop() {
+  cancelAnimationFrame(capRaf);
+  const tick = n => { if (!ON) return; capRaf = requestAnimationFrame(() => tick(n + 1));
+    if (!capBox || !capBox.isConnected) { if (capEl) capEl.hidden = true; if (n % 15 === 0) subSetup(); return }
+    capPlace() };
+  tick(0);
 }
 /* Netflix lays an invisible control layer over its subtitles, so find the word by position */
 function subWordAt(x, y) {
@@ -604,7 +667,7 @@ async function enable() {
   h.classList.add('pr-on'); if (isDark()) h.setAttribute('data-pr-dark', '');
   buildUI();
   S = await send('settings').catch(() => ({ tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto' }));
-  if (S.mini) minimise(true, true);
+  applySizes(); if (S.mini) minimise(true, true);
   LANG = await detectPage();
   if (!ON) return;
   io = new IntersectionObserver(onIO, { rootMargin: '300px 0px' });
@@ -616,13 +679,13 @@ async function enable() {
 }
 function disable() {
   ON = false; stopRead(); PM = false; closePop(); G = null;
-  io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer);
+  io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer); cancelAnimationFrame(capRaf);
   for (const a of ANNS) a.mo && a.mo.disconnect();
   undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
   if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
-  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark');
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); removeSizes();
   send('state', { on: false }).catch(() => {});
   return false;
 }
