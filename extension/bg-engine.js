@@ -131,15 +131,15 @@ async function pairFiles(src, tgt) {
   for (const o of older) if (await hasAll(o)) { fetchNewer(sel(newest), older); return sel(o) }
   return sel(newest);
 }
-const UPD = new Set();
+const UPD = new Map();   // newer models being fetched (or that failed: tried again after an hour)
 function fetchNewer(sel, older) {
-  const k = fkey(sel.files.model); if (UPD.has(k)) return; UPD.add(k);
+  const k = fkey(sel.files.model), t = UPD.get(k); if (t === 0 || (t && Date.now() - t < 36e5)) return; UPD.set(k, 0);
   (async () => {
     const urls = IN_FIREFOX ? null : await bucketFiles(sel.files).catch(() => null);
     if (!IN_FIREFOX && !urls) throw Error('not in the model catalog');
     for (const [t, r] of Object.entries(sel.files)) await getFile(r, urls && urls[t]);
     dropOld(sel.files, older);
-  })().catch(() => { UPD.delete(k) });   // try again another time
+  })().catch(() => { UPD.set(k, Date.now()) });
 }
 function dropOld(keep, older) {
   const k = new Set(Object.values(keep).map(fkey));

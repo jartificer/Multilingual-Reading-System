@@ -358,11 +358,12 @@ async function retryPerm() {
   try {
     let first = null; for (const x of [...PERMQ]) { first = await run(x); if (first) break }
     if (first && first.why === 'perm') return;   // still not allowed
+    if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove());   // allowed now: the request card has done its job
     await Promise.all([...PERMQ].map(run));
   } finally { permBusy = false }
 }
-addEventListener('focus', retryPerm);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retryPerm() });
+addEventListener('focus', e => { if (e.isTrusted) retryPerm() });
+document.addEventListener('visibilitychange', e => { if (e.isTrusted && document.visibilityState === 'visible') retryPerm() });
 const AFTER_INSIDE = /^(LI|TD|TH|DD|DT|SUMMARY|CAPTION|FIGCAPTION)$/;
 function trBlock(blk) {
   if (!S.tm || TRG.has(blk) || !blk.isConnected) return;
@@ -661,10 +662,11 @@ async function detectPage() {
    Only tapping a highlighted word again (or switching reading mode off) removes it. */
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
-  const kept = ANNS.filter(a => a.wrap.isConnected).map(a => { const [s, e] = annIdx(a); return { blk: a.blk, s, e, eng: a.eng, kind: a.kind, txt: a.txt, title: a.x.title, lang: a.lang } });
+  const kept = ANNS.filter(a => a.wrap.isConnected).map(a => { const [s, e] = annIdx(a); return { blk: a.blk, s, e, eng: a.eng, kind: a.kind, txt: a.txt, title: a.x.title, lang: a.lang, raw: joinText(textNodes(a.base)) } });
   undoAll(); ANNS = []; TRG.clear(); PBG.clear(); PERMQ.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
-  for (const k of kept) if (k.blk.isConnected) annotate(k.blk, k.s, k.e, k);
+  /* only where the same text is still there (YouTube reuses parts of the page for the next video) */
+  for (const k of kept) if (k.blk.isConnected && joinText(textNodes(k.blk)).slice(k.s, k.e) === k.raw) annotate(k.blk, k.s, k.e, k);
   reobserve(); capUpdate();
 }
 
