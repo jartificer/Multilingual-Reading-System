@@ -456,8 +456,18 @@ addEventListener('keydown', e => {
 }, true);
 
 /* ---------- text size of translations (translation mode, video subtitles), tapped words and the reading aid ---------- */
-const SIZES = [60, 75, 90, 100, 115, 130, 150, 175, 200].map(n => [String(n), n + '%' + (n === 100 ? ' (default)' : '')]);
-const sizeOf = v => (SIZES.some(x => +x[0] === +v) ? +v : 100);
+const SZ_MIN = 50, SZ_MAX = 200, SZ_STEP = 10;
+const sizeOf = v => (Number.isFinite(+v) && +v ? Math.max(SZ_MIN, Math.min(SZ_MAX, Math.round(+v / SZ_STEP) * SZ_STEP)) : 100);
+/* − 100% + */
+function stepper(label, key) {
+  const box = E('div', 'pr-stp'), row = E('span'), minus = E('button', null, '−'), val = E('output'), plus = E('button', null, '+');
+  const show = () => { const v = sizeOf(S[key]); val.textContent = v + '%'; minus.disabled = v <= SZ_MIN; plus.disabled = v >= SZ_MAX };
+  const step = d => { const v = sizeOf(sizeOf(S[key]) + d); S = { ...S, [key]: v }; show(); setSetting({ [key]: v }) };
+  minus.title = 'Smaller'; plus.title = 'Larger'; minus.setAttribute('aria-label', label + ': smaller'); plus.setAttribute('aria-label', label + ': larger');
+  val.title = 'Double-click for 100%'; val.ondblclick = () => step(100 - sizeOf(S[key]));
+  minus.onclick = () => step(-SZ_STEP); plus.onclick = () => step(SZ_STEP);
+  row.append(minus, val, plus); box.append(E('span', null, label), row); show(); return box;
+}
 function applySizes() {
   const h = document.documentElement;
   h.style.setProperty('--pr-trs', String(sizeOf(S.trs) / 100)); h.style.setProperty('--pr-ats', String(sizeOf(S.ats) / 100)); h.style.setProperty('--pr-rds', String(sizeOf(S.rds) / 100));
@@ -505,9 +515,9 @@ function buildSheet() {
     sel('Translation engine', ENGINES, ENGINES.some(x => x[0] === S.eng) ? S.eng : 'google', v => setSetting({ eng: v, engUser: true })),
     sel('Reading aid', [['off', 'Off'], ['kana', 'Kana / native script'], ['rom', 'Romaji / Latin letters']], S.rd || 'off', v => setSetting({ rd: v })),
     sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
-    sel('Translation text size', SIZES, String(sizeOf(S.trs)), v => setSetting({ trs: +v })),
-    sel('Tapped word text size', SIZES, String(sizeOf(S.ats)), v => setSetting({ ats: +v })),
-    sel('Reading aid text size', SIZES, String(sizeOf(S.rds)), v => setSetting({ rds: +v })),
+    stepper('Translation text size', 'trs'),
+    stepper('Tapped word text size', 'ats'),
+    stepper('Reading aid text size', 'rds'),
     sel('Read aloud', PMODES, pmode(), v => setSetting({ pm: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );

@@ -17,7 +17,7 @@ try {
 } catch {}
 if (!S.engUser) S.eng = 'firefox';
 /* reading aid size on flashcards follows the 'Reading aid text size' setting */
-const rdSize = () => document.documentElement.style.setProperty('--pr-rds', String((+S.rds || 100) / 100));
+const rdSize = () => document.documentElement.style.setProperty('--pr-rds', String(Math.max(50, Math.min(200, +S.rds || 100)) / 100));
 rdSize();
 const save = () => (localStorage.setItem('pr_s', JSON.stringify(S)), rdSize());
 let KT,
@@ -75,7 +75,7 @@ function showSettings() {
   $('#rd').value = S.rd || 'off';
   $('#tm').value = S.tm ? S.tg || 'par' : 'off';
   $('#pm').value = ['cont', 'par', 'sent'].includes(S.pm) ? S.pm : 'cont';
-  for (const k of ['trs', 'ats', 'rds']) $('#' + k).value = [...$('#' + k).options].some(o => +o.value === +S[k]) ? String(S[k]) : '100';
+  showSizes();
   fillVoices();
 }
 $('#tl').onchange = e => { S.tl = e.target.value; save(); };
@@ -89,7 +89,23 @@ $('#tm').onchange = e => {
 };
 $('#tts').onchange = e => { S.tts = e.target.value; save(); };
 $('#pm').onchange = e => { S.pm = e.target.value; save(); };
-for (const k of ['trs', 'ats', 'rds']) $('#' + k).onchange = e => { S[k] = +e.target.value; save(); };
+/* text sizes: − 100% + (50–200%, in steps of 10) */
+const sizeOf = v => (Number.isFinite(+v) && +v ? Math.max(50, Math.min(200, Math.round(+v / 10) * 10)) : 100);
+function showSizes() {
+  for (const d of document.querySelectorAll('.stp')) {
+    const v = sizeOf(S[d.dataset.k]), [minus, plus] = d.querySelectorAll('button');
+    d.querySelector('output').textContent = v + '%';
+    minus.disabled = v <= 50;
+    plus.disabled = v >= 200;
+  }
+}
+for (const d of document.querySelectorAll('.stp'))
+  for (const b of d.querySelectorAll('button'))
+    b.onclick = () => {
+      S[d.dataset.k] = sizeOf(sizeOf(S[d.dataset.k]) + +b.dataset.d);
+      save();
+      showSizes();
+    };
 
 /* ---------- reading aid (furigana, pinyin, romanisation) on flashcards ---------- */
 const KM = {};

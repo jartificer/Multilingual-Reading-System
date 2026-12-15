@@ -100,6 +100,32 @@ button.p {
   gap: 12px;
   flex-wrap: wrap;
 }
+.stp {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.stp > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stp button {
+  width: 34px;
+  font-size: 18px;
+  line-height: 1;
+}
+.stp button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.stp output {
+  min-width: 52px;
+  text-align: center;
+  font-weight: 600;
+}
 .form select {
   min-width: min(280px, 100%);
 }

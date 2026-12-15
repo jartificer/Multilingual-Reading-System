@@ -61,6 +61,12 @@ pr-ui .pr-sheet { right: 12px !important; bottom: 66px !important; width: min(34
 pr-ui .pr-sheet label { display: block !important; margin: 0 0 10px !important; font-size: 13px !important; color: #4c5b5e !important; }
 pr-ui .pr-sheet select { display: block !important; width: 100% !important; margin-top: 3px !important; padding: 6px !important; font: 14px system-ui, sans-serif !important; color: #1b2629 !important;
   background: #f6f9f8 !important; border: 1px solid #d3dcdb !important; border-radius: 6px !important; }
+pr-ui .pr-stp { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; margin: 0 0 10px !important; font-size: 13px !important; color: #4c5b5e !important; }
+pr-ui .pr-stp > span { display: inline-flex !important; align-items: center !important; gap: 4px !important; }
+pr-ui .pr-stp button { width: 32px !important; height: 30px !important; padding: 0 !important; font: 600 18px/1 system-ui, sans-serif !important; color: #1b2629 !important;
+  background: #eef3f2 !important; border: 1px solid #d3dcdb !important; border-radius: 6px !important; cursor: pointer !important; }
+pr-ui .pr-stp button:disabled { opacity: .4 !important; cursor: default !important; }
+pr-ui .pr-stp output { display: inline-block !important; min-width: 48px !important; text-align: center !important; font: 600 14px system-ui, sans-serif !important; color: #1b2629 !important; cursor: default !important; }
 pr-ui .pr-row { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; margin-top: 4px !important; }
 pr-ui .pr-row button, pr-ui .pr-pop .pr-tabs button, pr-ui .pr-pop .pr-act button { padding: 5px 10px !important; font: 13px system-ui, sans-serif !important; color: #1b2629 !important;
   background: #eef3f2 !important; border: 1px solid #d3dcdb !important; border-radius: 6px !important; cursor: pointer !important; }
@@ -80,7 +86,9 @@ pr-ui .pr-sel i { position: fixed !important; display: block !important; backgro
 @media (prefers-color-scheme: dark) {
   pr-ui .pr-bar, pr-ui .pr-sheet, pr-ui .pr-pop, pr-ui .pr-toast { background: #192326 !important; color: #e3eaea !important; border-color: #2c3b3e !important; }
   pr-ui .pr-sheet select, pr-ui .pr-row button, pr-ui .pr-pop .pr-tabs button, pr-ui .pr-pop .pr-act button, pr-ui .pr-bar button.q, pr-ui .pr-head button { background: #101719 !important; color: #e3eaea !important; border-color: #2c3b3e !important; }
-  pr-ui .pr-sheet label, pr-ui .pr-body small { color: #8a9b9e !important; }
+  pr-ui .pr-sheet label, pr-ui .pr-body small, pr-ui .pr-stp { color: #8a9b9e !important; }
+  pr-ui .pr-stp button { background: #101719 !important; color: #e3eaea !important; border-color: #2c3b3e !important; }
+  pr-ui .pr-stp output { color: #e3eaea !important; }
 }
 /* minimised controls: a dot at the middle of the right edge that fades out when you are not using the page */
 pr-ui .pr-dot { pointer-events: auto !important; position: fixed !important; right: 2px !important; top: 50% !important; transform: translateY(-50%) !important;
