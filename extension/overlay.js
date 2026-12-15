@@ -207,14 +207,14 @@ function askPerm(note) {
   ui.append(card); ok.focus({ preventScroll: true });
 }
 /* translation through the background (on-device engine, or an online one) */
-function translateText(eng, q) {
+function translateText(eng, q, quiet) {
   const p = send('tr', { eng: engFor(eng), q, sl: LANG, tl: S.tl });
   if (engFor(eng) === 'firefox' && !slowHint) { const t = setTimeout(() => { if (!slowHint) { slowHint = 1; toast('Preparing on-device translation. The first time for each language pair this downloads Firefox’s language model (about 20–40 MB), then it works offline.', 9000) } }, 2500); p.finally(() => clearTimeout(t)).catch(() => {}) }
-  return p.then(r => { if (r && r.why === 'perm') { askPerm(r.note); return r }
+  return p.then(r => { if (r && r.why === 'perm') { if (!quiet) askPerm(r.note); return r }
     if (r && r.note && !noteShown.has(r.note)) { noteShown.add(r.note); toast(r.note + (r.via === 'none' ? ' Tap a translation to choose an online engine instead.' : '')) } return r });
 }
-async function loadAnn(a) {
-  const n = a.ln = (a.ln || 0) + 1;
+async function loadAnn(a, quiet) {
+  const n = a.ln = (a.ln || 0) + 1; PERMQ.delete(a);
   if (!a.force) { const w = await send('word', { op: 'find', lang: LANG, t: a.t }).catch(() => null); if (n !== a.ln) return; if (okSaved(w)) return setTxt(a, w.a, 'saved') }
   if (a.eng === 'dict') {
     const r = await send('dict', { q: a.t, b: a.b }).catch(() => null); if (n !== a.ln) return;
@@ -224,9 +224,10 @@ async function loadAnn(a) {
     return;
   }
   setTxt(a, '…', 'load');
-  try { const r = await translateText(a.eng, a.t); if (n !== a.ln) return;
-    if (r.via === 'none') return setTxt(a, r.why === 'perm' ? 'allow model download' : r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
-    setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}) }
+  try { const r = await translateText(a.eng, a.t, quiet); if (n !== a.ln) return r;
+    if (r.via === 'none' && r.why === 'perm') PERMQ.add(a);
+    if (r.via === 'none') { setTxt(a, r.why === 'perm' ? 'allow model download' : r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.'); return r }
+    setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}); return r }
   catch (e) { if (n === a.ln) setTxt(a, '⚠ ' + String(e && e.message || e).slice(0, 80), 'err') }
 }
 function neighbours(a) {
@@ -338,10 +339,28 @@ addEventListener('resize', () => { if (ON) { placePop(); alignSoon() } });
 
 /* ---------- translation mode ---------- */
 function okForTr(blk, txt) { return blk !== document.body && txt.replace(/\s+/g, ' ').trim().length >= 6 && hasL(txt) && !blk.closest(LOW) && !blk.closest('pr-ui') }
-function fillTr(el, text) {
-  el.translate = false; el.lang = S.tl; el.textContent = '…';
-  translateText(S.eng, text).then(r => { el.textContent = r.via === 'none' ? '— ' + r.note + ' Choose an engine in 文A.' : r.t }, e => { el.textContent = '⚠ ' + String(e && e.message || e).slice(0, 80) });
+function fillTr(el, text, quiet) {
+  el.translate = false; el.lang = S.tl; el.textContent = '…'; PERMQ.delete(el); const n = el._prn = (el._prn || 0) + 1;
+  return translateText(S.eng, text, quiet).then(r => { if (n !== el._prn) return r;
+    if (r.via === 'none' && r.why === 'perm') { el._prq = text; PERMQ.add(el) }
+    el.textContent = r.via === 'none' ? '— ' + r.note + ' Choose an engine in 文A.' : r.t; return r },
+    e => { if (n === el._prn) el.textContent = '⚠ ' + String(e && e.message || e).slice(0, 80) });
 }
+/* Chrome version: translations that waited for the model download permission. When you come back to the page
+   (after allowing it on the settings page), they are translated again: one first, quietly, to see whether the
+   permission is there now, then the rest. */
+const PERMQ = new Set(); let permBusy = false;
+async function retryPerm() {
+  if (!ON || permBusy || !PERMQ.size) return; permBusy = true;
+  const run = x => x.blk ? (x.wrap.isConnected ? loadAnn(x, true) : (PERMQ.delete(x), null)) : x === capEl ? (capLast = '', capUpdate(), null) : x.isConnected ? fillTr(x, x._prq, true) : (PERMQ.delete(x), null);
+  try {
+    let first = null; for (const x of [...PERMQ]) { first = await run(x); if (first) break }
+    if (first && first.why === 'perm') return;   // still not allowed
+    await Promise.all([...PERMQ].map(run));
+  } finally { permBusy = false }
+}
+addEventListener('focus', retryPerm);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retryPerm() });
 const AFTER_INSIDE = /^(LI|TD|TH|DD|DT|SUMMARY|CAPTION|FIGCAPTION)$/;
 function trBlock(blk) {
   if (!S.tm || TRG.has(blk) || !blk.isConnected) return;
@@ -619,7 +638,7 @@ async function detectPage() {
 }
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); PERMQ.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   reobserve(); capUpdate();
 }
@@ -756,7 +775,7 @@ function disable() {
   ON = false; stopRead(); PM = false; closePop(); G = null;
   io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer); cancelAnimationFrame(capRaf);
   for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); PERMQ.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
   if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
