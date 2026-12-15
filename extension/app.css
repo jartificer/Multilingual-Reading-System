@@ -128,7 +128,7 @@ button.p {
   font: 28px/1.9 Charter, Georgia, serif;
 }
 rt {
-  font-size: 0.45em;
+  font-size: calc(0.45em * var(--pr-rds, 1));
   color: var(--mut);
 }
 .ctx {

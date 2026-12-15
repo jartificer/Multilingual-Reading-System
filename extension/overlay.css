@@ -18,7 +18,7 @@ pr-ab { display: block !important; width: fit-content !important; margin: 0 auto
 html[data-pr-dark] pr-ab { background: rgba(89, 195, 195, .22) !important; box-shadow: 0 0 0 2px rgba(89, 195, 195, .22) !important; }
 
 /* reading aid */
-ruby[data-pr] > rt { font-size: .5em !important; color: #0e6a6e !important; font-family: system-ui, sans-serif !important; font-weight: 400 !important; letter-spacing: normal !important; text-transform: none !important; }
+ruby[data-pr] > rt { font-size: calc(.5em * var(--pr-rds, 1)) !important; color: #0e6a6e !important; font-family: system-ui, sans-serif !important; font-weight: 400 !important; letter-spacing: normal !important; text-transform: none !important; }
 html[data-pr-dark] ruby[data-pr] > rt { color: #59c3c3 !important; }
 
 /* translation mode: paragraph and line by line */

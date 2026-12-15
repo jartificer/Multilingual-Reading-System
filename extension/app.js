@@ -16,7 +16,10 @@ try {
   Object.assign(S, JSON.parse(localStorage.getItem('pr_s') || '{}') || {});
 } catch {}
 if (!S.engUser) S.eng = 'firefox';
-const save = () => localStorage.setItem('pr_s', JSON.stringify(S));
+/* reading aid size on flashcards follows the 'Reading aid text size' setting */
+const rdSize = () => document.documentElement.style.setProperty('--pr-rds', String((+S.rds || 100) / 100));
+rdSize();
+const save = () => (localStorage.setItem('pr_s', JSON.stringify(S)), rdSize());
 let KT,
   PY,
   DICTS = [];
@@ -72,7 +75,7 @@ function showSettings() {
   $('#rd').value = S.rd || 'off';
   $('#tm').value = S.tm ? S.tg || 'par' : 'off';
   $('#pm').value = ['cont', 'par', 'sent'].includes(S.pm) ? S.pm : 'cont';
-  for (const k of ['trs', 'ats']) $('#' + k).value = [...$('#' + k).options].some(o => +o.value === +S[k]) ? String(S[k]) : '100';
+  for (const k of ['trs', 'ats', 'rds']) $('#' + k).value = [...$('#' + k).options].some(o => +o.value === +S[k]) ? String(S[k]) : '100';
   fillVoices();
 }
 $('#tl').onchange = e => { S.tl = e.target.value; save(); };
@@ -86,7 +89,7 @@ $('#tm').onchange = e => {
 };
 $('#tts').onchange = e => { S.tts = e.target.value; save(); };
 $('#pm').onchange = e => { S.pm = e.target.value; save(); };
-for (const k of ['trs', 'ats']) $('#' + k).onchange = e => { S[k] = +e.target.value; save(); };
+for (const k of ['trs', 'ats', 'rds']) $('#' + k).onchange = e => { S[k] = +e.target.value; save(); };
 
 /* ---------- reading aid (furigana, pinyin, romanisation) on flashcards ---------- */
 const KM = {};
@@ -873,6 +876,7 @@ addEventListener('storage', e => {
     } else if (e.key == 'pr_s') {
       Object.assign(S, JSON.parse(e.newValue || '{}') || {});
       showSettings();
+      rdSize();
     }
   } catch {}
 });

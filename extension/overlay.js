@@ -455,15 +455,15 @@ addEventListener('keydown', e => {
   e.preventDefault(); e.stopImmediatePropagation(); if (e.isTrusted && btn._pr) playFrom(btn);
 }, true);
 
-/* ---------- text size of translations (translation mode, video subtitles) and of tapped words ---------- */
+/* ---------- text size of translations (translation mode, video subtitles), tapped words and the reading aid ---------- */
 const SIZES = [60, 75, 90, 100, 115, 130, 150, 175, 200].map(n => [String(n), n + '%' + (n === 100 ? ' (default)' : '')]);
 const sizeOf = v => (SIZES.some(x => +x[0] === +v) ? +v : 100);
 function applySizes() {
   const h = document.documentElement;
-  h.style.setProperty('--pr-trs', String(sizeOf(S.trs) / 100)); h.style.setProperty('--pr-ats', String(sizeOf(S.ats) / 100));
+  h.style.setProperty('--pr-trs', String(sizeOf(S.trs) / 100)); h.style.setProperty('--pr-ats', String(sizeOf(S.ats) / 100)); h.style.setProperty('--pr-rds', String(sizeOf(S.rds) / 100));
 }
 function removeSizes() {
-  const h = document.documentElement; h.style.removeProperty('--pr-trs'); h.style.removeProperty('--pr-ats');
+  const h = document.documentElement; h.style.removeProperty('--pr-trs'); h.style.removeProperty('--pr-ats'); h.style.removeProperty('--pr-rds');
   if (h.getAttribute('style') === '') h.removeAttribute('style');
 }
 
@@ -489,7 +489,7 @@ function voiceOpts() {
 }
 async function setSetting(patch) {
   const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
-  if ('trs' in patch || 'ats' in patch) { applySizes(); capKey = ''; capPlace() }
+  if ('trs' in patch || 'ats' in patch || 'rds' in patch) { applySizes(); capKey = ''; capPlace() }
   else if ('rd' in patch) rebuildAll();
   else if ('pm' in patch) { if (PM) { stopRead(); playOff(); reobserve() } }
   else if ('tm' in patch || 'tg' in patch || 'eng' in patch || 'tl' in patch) {
@@ -507,6 +507,7 @@ function buildSheet() {
     sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
     sel('Translation text size', SIZES, String(sizeOf(S.trs)), v => setSetting({ trs: +v })),
     sel('Tapped word text size', SIZES, String(sizeOf(S.ats)), v => setSetting({ ats: +v })),
+    sel('Reading aid text size', SIZES, String(sizeOf(S.rds)), v => setSetting({ rds: +v })),
     sel('Read aloud', PMODES, pmode(), v => setSetting({ pm: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );
