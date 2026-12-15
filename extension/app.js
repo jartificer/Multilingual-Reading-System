@@ -743,6 +743,12 @@ const netVoice = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrom
 const SPEECHD = /Firefox\//.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 const onDeviceVoice = v => v.localService || (SPEECHD && !netVoice(v));
 const voiceLabel = v => v.name + (onDeviceVoice(v) ? ' (on device)' : ' (online)');
+/* Chromium, Chrome and Brave on Linux use the system's voices (Speech Dispatcher) only when started with
+   --enable-speech-dispatcher; without it they have no device voices at all. */
+const CHROMIUM_LINUX = /Linux/.test(navigator.userAgent) && !/Android|CrOS|Firefox\//.test(navigator.userAgent);
+const noVoiceNote = (vs, name) => CHROMIUM_LINUX && !vs.some(onDeviceVoice)
+  ? 'This browser can’t use the voices installed on your computer yet. On Linux, Chromium-based browsers (Chromium, Chrome, Brave) use them only when started with --enable-speech-dispatcher: add that line to the browser’s flags file (for example ~/.config/chromium-flags.conf or ~/.config/brave-flags.conf on Arch), or to its launcher, and restart the browser. Or choose Google’s online voice under Voice.'
+  : 'This device has no offline voice for ' + name + '. You can choose another voice, or Google’s online voice, under Voice.';
 function autoVoice(vs, lang) {
   const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
   const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
@@ -831,7 +837,7 @@ function speak(t, l) {
   voicesReady().then(vs => {
     if (id != SPK) return;
     const v = voiceFor(vs, m, l);
-    if (!v) return st('This device has no offline voice for ' + lname(l) + '. You can choose Google’s online voice in Settings.');
+    if (!v) return st(noVoiceNote(vs, lname(l)).replace(/under Voice\.$/, 'under Voice in Settings.'));
     const u = new SpeechSynthesisUtterance(t);
     u.lang = v.lang || L(l);
     u.voice = v;
