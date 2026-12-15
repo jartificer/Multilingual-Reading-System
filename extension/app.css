@@ -100,6 +100,53 @@ button.p {
   gap: 12px;
   flex-wrap: wrap;
 }
+.clr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.clr > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.clr input[type='color'] {
+  width: 48px;
+  height: 32px;
+  padding: 2px;
+}
+.clr button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.stp {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.stp > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stp button {
+  width: 34px;
+  font-size: 18px;
+  line-height: 1;
+}
+.stp button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.stp output {
+  min-width: 52px;
+  text-align: center;
+  font-weight: 600;
+}
 .form select {
   min-width: min(280px, 100%);
 }
@@ -128,8 +175,8 @@ button.p {
   font: 28px/1.9 Charter, Georgia, serif;
 }
 rt {
-  font-size: 0.45em;
-  color: var(--mut);
+  font-size: calc(0.45em * var(--pr-rds, 1));
+  color: var(--pr-cr, var(--mut));
 }
 .ctx {
   color: var(--mut);
@@ -175,8 +222,18 @@ rt {
 }
 #perm {
   background: var(--pn);
-  border: 2px solid var(--ac);
-  border-radius: 10px;
-  padding: 4px 14px 14px;
-  margin-bottom: 14px;
+  border: 3px solid var(--ac);
+  border-radius: 12px;
+  padding: 8px 18px 18px;
+  margin-bottom: 18px;
+  font-size: 16px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+#perm b {
+  font-size: 19px;
+}
+#permok {
+  font-size: 17px;
+  font-weight: 600;
+  padding: 10px 20px;
 }

@@ -16,7 +16,16 @@ try {
   Object.assign(S, JSON.parse(localStorage.getItem('pr_s') || '{}') || {});
 } catch {}
 if (!S.engUser) S.eng = 'firefox';
-const save = () => localStorage.setItem('pr_s', JSON.stringify(S));
+const HEX = /^#[0-9a-f]{6}$/i;
+/* reading aid size and colour on flashcards follow the settings */
+const rdSize = () => {
+  const h = document.documentElement.style;
+  h.setProperty('--pr-rds', String(Math.max(50, Math.min(200, +S.rds || 100)) / 100));
+  if (HEX.test(S.cr || '')) h.setProperty('--pr-cr', S.cr);
+  else h.removeProperty('--pr-cr');
+};
+rdSize();
+const save = () => (localStorage.setItem('pr_s', JSON.stringify(S)), rdSize());
 let KT,
   PY,
   DICTS = [];
@@ -72,6 +81,8 @@ function showSettings() {
   $('#rd').value = S.rd || 'off';
   $('#tm').value = S.tm ? S.tg || 'par' : 'off';
   $('#pm').value = ['cont', 'par', 'sent'].includes(S.pm) ? S.pm : 'cont';
+  showSizes();
+  showColours();
   fillVoices();
 }
 $('#tl').onchange = e => { S.tl = e.target.value; save(); };
@@ -85,6 +96,44 @@ $('#tm').onchange = e => {
 };
 $('#tts').onchange = e => { S.tts = e.target.value; save(); };
 $('#pm').onchange = e => { S.pm = e.target.value; save(); };
+/* colours ('' = the add-on's own, which differ on light and dark pages) */
+function showColours() {
+  for (const d of document.querySelectorAll('.clr')) {
+    const v = S[d.dataset.k],
+      set = HEX.test(v || '');
+    d.querySelector('input').value = set ? v : d.dataset.def;
+    d.querySelector('button').disabled = !set;
+  }
+}
+for (const d of document.querySelectorAll('.clr')) {
+  d.querySelector('input').oninput = e => {
+    S[d.dataset.k] = e.target.value;
+    save();
+    d.querySelector('button').disabled = false;
+  };
+  d.querySelector('button').onclick = () => {
+    S[d.dataset.k] = '';
+    save();
+    showColours();
+  };
+}
+/* text sizes: − 100% + (50–200%, in steps of 10) */
+const sizeOf = v => (Number.isFinite(+v) && +v ? Math.max(50, Math.min(200, Math.round(+v / 10) * 10)) : 100);
+function showSizes() {
+  for (const d of document.querySelectorAll('.stp')) {
+    const v = sizeOf(S[d.dataset.k]), [minus, plus] = d.querySelectorAll('button');
+    d.querySelector('output').textContent = v + '%';
+    minus.disabled = v <= 50;
+    plus.disabled = v >= 200;
+  }
+}
+for (const d of document.querySelectorAll('.stp'))
+  for (const b of d.querySelectorAll('button'))
+    b.onclick = () => {
+      S[d.dataset.k] = sizeOf(sizeOf(S[d.dataset.k]) + +b.dataset.d);
+      save();
+      showSizes();
+    };
 
 /* ---------- reading aid (furigana, pinyin, romanisation) on flashcards ---------- */
 const KM = {};
@@ -687,13 +736,25 @@ function voicesReady() {
   });
 }
 const VREG = { en: 'en-us', fr: 'fr-fr', de: 'de-de', es: 'es-es', pt: 'pt-br', it: 'it-it', nl: 'nl-nl', ru: 'ru-ru', ja: 'ja-jp', ko: 'ko-kr', zh: 'zh-cn', ar: 'ar-sa', hi: 'hi-in', sv: 'sv-se', pl: 'pl-pl', tr: 'tr-tr' };
+const netVoice = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
+/* Firefox on Linux reads its voices from Speech Dispatcher (espeak-ng, RHVoice, Piper…), which are installed on the
+   computer, but marks all of them except "default" as not local. There, every voice that isn't a known online one
+   counts as on this device. */
+const SPEECHD = /Firefox\//.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const onDeviceVoice = v => v.localService || (SPEECHD && !netVoice(v));
+const voiceLabel = v => v.name + (onDeviceVoice(v) ? ' (on device)' : ' (online)');
+/* Chromium, Chrome and Brave on Linux use the system's voices (Speech Dispatcher) only when started with
+   --enable-speech-dispatcher; without it they have no device voices at all. */
+const CHROMIUM_LINUX = /Linux/.test(navigator.userAgent) && !/Android|CrOS|Firefox\//.test(navigator.userAgent);
+const noVoiceNote = (vs, name) => CHROMIUM_LINUX && !vs.some(onDeviceVoice)
+  ? 'This browser can’t use the voices installed on your computer yet. On Linux, Chromium-based browsers (Chromium, Chrome, Brave) use them only when started with --enable-speech-dispatcher: add that line to the browser’s flags file (for example ~/.config/chromium-flags.conf or ~/.config/brave-flags.conf on Arch), or to its launcher, and restart the browser. Or choose Google’s online voice under Voice.'
+  : 'This device has no offline voice for ' + name + '. You can choose another voice, or Google’s online voice, under Voice.';
 function autoVoice(vs, lang) {
   const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
   const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
   let c = vs.filter(v => { const l = norm(v); return l === b || l.startsWith(b + '-') });
-  const net = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
-  const local = c.filter(v => v.localService);
-  if (local.length) c = local; else if (vs.some(v => v.localService)) return null; else c = c.filter(v => !net(v));
+  const local = c.filter(onDeviceVoice);
+  if (local.length) c = local; else if (vs.some(onDeviceVoice)) return null; else c = c.filter(v => !netVoice(v));
   if (!c.length) return null;
   const pref = (navigator.languages || []).map(x => x.toLowerCase());
   const score = v => {
@@ -723,7 +784,7 @@ function fillVoices() {
   };
   add('auto', 'Automatic (this device)');
   add('online', 'Online voice (Google)');
-  vs.forEach(v => add('v:' + v.voiceURI, v.name + (v.localService ? ' (on device)' : ' (web)')));
+  vs.forEach(v => add('v:' + v.voiceURI, voiceLabel(v)));
   if (S.tts && ![...sel.options].some(o => o.value == S.tts)) add(S.tts, 'Voice for another language');
   sel.value = S.tts || 'auto';
 }
@@ -776,7 +837,7 @@ function speak(t, l) {
   voicesReady().then(vs => {
     if (id != SPK) return;
     const v = voiceFor(vs, m, l);
-    if (!v) return st('This device has no offline voice for ' + lname(l) + '. You can choose Google’s online voice in Settings.');
+    if (!v) return st(noVoiceNote(vs, lname(l)).replace(/under Voice\.$/, 'under Voice in Settings.'));
     const u = new SpeechSynthesisUtterance(t);
     u.lang = v.lang || L(l);
     u.voice = v;
@@ -871,6 +932,7 @@ addEventListener('storage', e => {
     } else if (e.key == 'pr_s') {
       Object.assign(S, JSON.parse(e.newValue || '{}') || {});
       showSettings();
+      rdSize();
     }
   } catch {}
 });

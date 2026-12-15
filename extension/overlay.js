@@ -25,7 +25,7 @@ const LOW = 'nav,[role=navigation],[role=menu],[role=menubar],[role=tablist],[ro
 let ON = false, S = {}, LANG = 'en', LANG_SET = false, J = [], ANNS = [], G = null, suppressUntil = 0, bypass = false;
 let io = null, mo = null, ui = null, bar = null, sheet = null, pop = null, selLayer = null, toastEl = null, popAnn = null, RD = null;
 let PM = false, PBG = new Map();   // play mode: play buttons by block
-let BLOCKS = new Set(), TRG = new Map(), AIDB = new WeakSet(), OURS = new WeakSet();
+let BLOCKS = new Set(), TRG = new Map(), AIDB = new WeakSet(), OURS = new WeakSet(), AIDED = new WeakSet();   // AIDED: text the reading aid made
 
 /* ---------- change journal ---------- */
 function rec(grp, undo) { const e = { undo, done: false }; J.push(e); if (grp) grp.push(e); return e }
@@ -113,51 +113,110 @@ function wrapRange(sn, so, en, eo, grp) {
   let start = sn; if (so > 0) { start = splitAt(sn, so, grp); if (en === sn) en = start }
   const wrap = E('pr-ag'), at = E('pr-at'), base = E('pr-ab');
   wrap.append(at, base); at.translate = false;
-  if (start.parentNode === en.parentNode) {
-    start.parentNode.insertBefore(wrap, start);
-    let cur = start; while (cur) { const nx = cur.nextSibling; base.append(cur); if (cur === en) break; cur = nx }
+  /* a word with a reading aid is wrapped together with its reading (the whole <ruby>), so the reading stays on the word */
+  const rubyOf = n => n.parentElement && n.parentElement.closest('ruby[data-pr]');
+  const a = rubyOf(start) || start, b = rubyOf(en) || en;
+  if (a.parentNode === b.parentNode) {
+    a.parentNode.insertBefore(wrap, a);
+    let cur = a; while (cur) { const nx = cur.nextSibling; base.append(cur); if (cur === b) break; cur = nx }
   } else {
-    const r = document.createRange(); r.setStartBefore(start); r.setEndAfter(en);
+    const r = document.createRange(); r.setStartBefore(a); r.setEndAfter(b);
     const frag = r.extractContents(); r.insertNode(wrap); base.append(frag);
   }
   rec(grp, () => { if (!wrap.parentNode) return; const p = wrap.parentNode; while (base.firstChild) p.insertBefore(base.firstChild, wrap); wrap.remove() });
   return { wrap, at, base };
 }
-function annotate(blk, s, e) {
+/* keep: an annotation being put back after the page's additions were rebuilt (reading aid or language changed) */
+function annotate(blk, s, e, keep) {
   if (e <= s) return null;
   for (const a of ANNS.filter(a => a.blk === blk)) { const [as, ae] = annIdx(a); if (as < e && ae > s) removeAnn(a, true) }
   const list = textNodes(blk), full = joinText(list);
-  const p0 = posIn(list, s, false), p1 = posIn(list, e, true); if (!p0 || !p1) return null;
+  let p0 = posIn(list, s, false), p1 = posIn(list, e, true); if (!p0 || !p1) return null;
+  /* never cut a word with a reading aid in two: take all of it */
+  const rb0 = p0.n.parentElement.closest('ruby[data-pr]'), rb1 = p1.n.parentElement.closest('ruby[data-pr]');
+  if (rb0) { const t0 = textNodes(rb0)[0]; if (t0) p0 = { n: t0, o: 0 } }
+  if (rb1) { const tl = textNodes(rb1).pop(); if (tl) p1 = { n: tl, o: tl.data.length } }
   const rg = document.createRange(); rg.setStart(p0.n, p0.o); rg.setEnd(p1.n, p1.o); const t = readable(rg.cloneContents());
   if (!t || !hasL(t)) return null;
   const grp = [], w = wrapRange(p0.n, p0.o, p1.n, p1.o, grp);
   const x = E('span'), chip = E('b', null, '+'); chip.hidden = true; w.at.append(x, chip);
   const b = '';
-  const a = { blk, grp, wrap: w.wrap, at: w.at, base: w.base, x, chip, t, b, eng: S.eng, kind: '', txt: '' };
+  const a = { blk, grp, wrap: w.wrap, at: w.at, base: w.base, x, chip, t, b, eng: S.eng, kind: '', txt: '', lang: LANG };
   ANNS.push(a); w.at._pr = a;
-  send('word', { op: 'add', lang: LANG, t, b, c: sentenceOf(full, s) }).catch(() => {});
-  loadAnn(a); refreshChips(blk);
+  if (keep) { a.eng = keep.eng; if (keep.lang === LANG && /^(tr|saved|dict)$/.test(keep.kind)) setTxt(a, keep.txt, keep.kind, keep.title); else loadAnn(a) }
+  else { send('word', { op: 'add', lang: LANG, t, b, c: sentenceOf(full, s) }).catch(() => {}); loadAnn(a) }
+  refreshChips(blk);
   return a;
 }
 function removeAnn(a, quiet) {
   a.mo && a.mo.disconnect(); undoGroup(a.grp); ANNS = ANNS.filter(x => x !== a);
-  if (popAnn === a) closePop(); if (!quiet) refreshChips(a.blk);
+  if (popAnn === a) closePop(); if (!quiet) refreshChips(a.blk); alignSoon();
 }
 function setTxt(a, txt, kind, title) {
   a.txt = txt; a.kind = kind; const x = a.x; x.textContent = txt; x.classList.toggle('ld', kind === 'load');
-  x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl;
+  x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl; alignSoon();
+}
+/* Translations of tapped words on the same line sit at the same height, above any reading aid on that line
+   (furigana, pinyin…), whether or not the tapped word itself has a reading. Browsers lay out <ruby> inside the
+   word's box differently (Firefox makes the box taller, Chrome lets the reading overflow), so this measures
+   the line and gives each word's box the room it needs above the text. */
+let alignT = 0;
+function alignSoon() { if (!alignT) alignT = requestAnimationFrame(() => { alignT = 0; if (ON) alignAll() }) }
+function textTopOf(a) {
+  const n = textNodes(a.base)[0]; if (!n) return null;
+  const r = document.createRange(); r.selectNodeContents(n); const q = r.getClientRects()[0]; return q ? q.top : null;
+}
+function alignAll() {
+  const byBlk = new Map(); for (const a of ANNS) if (a.wrap.isConnected) { if (!byBlk.has(a.blk)) byBlk.set(a.blk, []); byBlk.get(a.blk).push(a) }
+  for (const [blk, list] of byBlk) {
+    for (const a of list) a.base.style.setProperty('padding-top', '0px', 'important');
+    const rts = [...blk.querySelectorAll('ruby[data-pr] > rt')];
+    let left = list;
+    while (left.length) {
+      const m = left.map(a => ({ a, t: textTopOf(a), ab: a.base.getBoundingClientRect().top, fs: parseFloat(getComputedStyle(a.base).fontSize) || 16 })).filter(x => x.t != null);
+      if (!m.length) break;
+      const top = Math.min(...m.map(x => x.t)), row = m.filter(x => x.t - top < x.fs * 0.5), fs = row[0].fs;
+      /* the room the readings on this line take above the text */
+      let room = 0;
+      for (const rt of rts) { const q = rt.getBoundingClientRect(); if (q.height && q.bottom <= top + fs * 0.5 && q.bottom >= top - fs * 0.7) room = Math.max(room, top - q.top) }
+      /* every word box on the line gets the same height above its text: the largest one, or the readings' */
+      const gap = Math.max(room, ...row.map(x => x.t - x.ab)), pad = new Map(row.map(x => [x.a, 0]));
+      for (let k = 0; k < 4; k++) {   /* adding room can change how the browser lays out the reading, so check again */
+        let moved = false;
+        for (const x of row) { const t = textTopOf(x.a); if (t == null) continue; const d = gap - (t - x.a.base.getBoundingClientRect().top);
+          if (Math.abs(d) > 0.5) { const v = Math.max(0, pad.get(x.a) + d); if (Math.abs(v - pad.get(x.a)) > 0.5) { pad.set(x.a, v); moved = true } } }
+        if (!moved) break;
+        for (const [a, v] of pad) a.base.style.setProperty('padding-top', v.toFixed(1) + 'px', 'important');
+      }
+      left = left.filter(a => !row.some(x => x.a === a));
+    }
+  }
 }
 let slowHint = 0, noteShown = new Set();
-const askPerm = note => toast(note, 12000, ['Allow…', () => { toastEl.hidden = true; send('openApp', { view: 'settings' }).catch(() => {}) }]);
+/* Chrome version: the first time a model is needed, a large card in the middle of the page asks for the permission
+   (granted on the settings page, because it needs a click there). After "Not now" only a short reminder shows. */
+let askShown = false;
+function askPerm(note) {
+  const open = () => { if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove()); toastEl.hidden = true; send('openApp', { view: 'settings' }).catch(() => {}) };
+  if (askShown || !ui) return toast(note, 12000, ['Allow…', open]);
+  askShown = true;
+  const card = E('div', 'pr-ask'), ok = E('button', 'p', 'Allow model downloads'), no = E('button', null, 'Not now'), row = E('div', 'pr-row');
+  card.setAttribute('role', 'alertdialog'); card.setAttribute('aria-label', 'Allow on-device translation');
+  card.append(E('b', null, 'Allow on-device translation'),
+    E('p', null, 'To translate on this device, the extension needs your permission to download Mozilla’s language model for this language pair (once, about 20–40 MB). None of your text is sent.'),
+    E('p', null, 'Allow it on the settings page that opens, then tap a word again.'), row);
+  ok.onclick = open; no.onclick = () => card.remove(); row.append(ok, no);
+  ui.append(card); ok.focus({ preventScroll: true });
+}
 /* translation through the background (on-device engine, or an online one) */
-function translateText(eng, q) {
+function translateText(eng, q, quiet) {
   const p = send('tr', { eng: engFor(eng), q, sl: LANG, tl: S.tl });
   if (engFor(eng) === 'firefox' && !slowHint) { const t = setTimeout(() => { if (!slowHint) { slowHint = 1; toast('Preparing on-device translation. The first time for each language pair this downloads Firefox’s language model (about 20–40 MB), then it works offline.', 9000) } }, 2500); p.finally(() => clearTimeout(t)).catch(() => {}) }
-  return p.then(r => { if (r && r.why === 'perm') { askPerm(r.note); return r }
+  return p.then(r => { if (r && r.why === 'perm') { if (!quiet) askPerm(r.note); return r }
     if (r && r.note && !noteShown.has(r.note)) { noteShown.add(r.note); toast(r.note + (r.via === 'none' ? ' Tap a translation to choose an online engine instead.' : '')) } return r });
 }
-async function loadAnn(a) {
-  const n = a.ln = (a.ln || 0) + 1;
+async function loadAnn(a, quiet) {
+  const n = a.ln = (a.ln || 0) + 1; PERMQ.delete(a);
   if (!a.force) { const w = await send('word', { op: 'find', lang: LANG, t: a.t }).catch(() => null); if (n !== a.ln) return; if (okSaved(w)) return setTxt(a, w.a, 'saved') }
   if (a.eng === 'dict') {
     const r = await send('dict', { q: a.t, b: a.b }).catch(() => null); if (n !== a.ln) return;
@@ -167,9 +226,10 @@ async function loadAnn(a) {
     return;
   }
   setTxt(a, '…', 'load');
-  try { const r = await translateText(a.eng, a.t); if (n !== a.ln) return;
-    if (r.via === 'none') return setTxt(a, r.why === 'perm' ? 'allow model download' : r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.');
-    setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}) }
+  try { const r = await translateText(a.eng, a.t, quiet); if (n !== a.ln) return r;
+    if (r.via === 'none' && r.why === 'perm') PERMQ.add(a);
+    if (r.via === 'none') { setTxt(a, r.why === 'perm' ? 'allow model download' : r.why === 'error' ? 'on-device translation failed' : 'no on-device model', 'nomodel', r.note + ' Tap to choose another engine.'); return r }
+    setTxt(a, r.t, 'tr', r.via === 'firefox' ? 'Translated on this device' : 'Translated by ' + r.via); send('word', { op: 'ans', lang: LANG, t: a.t, a: r.t, tl: S.tl }).catch(() => {}); return r }
   catch (e) { if (n === a.ln) setTxt(a, '⚠ ' + String(e && e.message || e).slice(0, 80), 'err') }
 }
 function neighbours(a) {
@@ -275,16 +335,35 @@ addEventListener('touchmove', e => { if (ON && G && G.mode) e.preventDefault() }
 addEventListener('dragstart', e => { if (ON && G) e.preventDefault() }, true);
 addEventListener('selectstart', e => { if (ON && G) e.preventDefault() }, true);
 addEventListener('contextmenu', e => { if (ON && G && G.touch) e.preventDefault() }, true);
-addEventListener('keydown', e => { if (ON && e.key === 'Escape') { closePop(); if (sheet) sheet.hidden = true } }, true);
+addEventListener('keydown', e => { if (ON && e.key === 'Escape') { closePop(); if (sheet) sheet.hidden = true; if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove()) } }, true);
 addEventListener('scroll', () => { if (ON) { clearSel(); placePop() } }, true);
-addEventListener('resize', () => { if (ON) placePop() });
+addEventListener('resize', () => { if (ON) { placePop(); alignSoon() } });
 
 /* ---------- translation mode ---------- */
 function okForTr(blk, txt) { return blk !== document.body && txt.replace(/\s+/g, ' ').trim().length >= 6 && hasL(txt) && !blk.closest(LOW) && !blk.closest('pr-ui') }
-function fillTr(el, text) {
-  el.translate = false; el.lang = S.tl; el.textContent = '…';
-  translateText(S.eng, text).then(r => { el.textContent = r.via === 'none' ? '— ' + r.note + ' Choose an engine in 文A.' : r.t }, e => { el.textContent = '⚠ ' + String(e && e.message || e).slice(0, 80) });
+function fillTr(el, text, quiet) {
+  el.translate = false; el.lang = S.tl; el.textContent = '…'; PERMQ.delete(el); const n = el._prn = (el._prn || 0) + 1;
+  return translateText(S.eng, text, quiet).then(r => { if (n !== el._prn) return r;
+    if (r.via === 'none' && r.why === 'perm') { el._prq = text; PERMQ.add(el) }
+    el.textContent = r.via === 'none' ? '— ' + r.note + ' Choose an engine in 文A.' : r.t; return r },
+    e => { if (n === el._prn) el.textContent = '⚠ ' + String(e && e.message || e).slice(0, 80) });
 }
+/* Chrome version: translations that waited for the model download permission. When you come back to the page
+   (after allowing it on the settings page), they are translated again: one first, quietly, to see whether the
+   permission is there now, then the rest. */
+const PERMQ = new Set(); let permBusy = false;
+async function retryPerm() {
+  if (!ON || permBusy || !PERMQ.size) return; permBusy = true;
+  const run = x => x.blk ? (x.wrap.isConnected ? loadAnn(x, true) : (PERMQ.delete(x), null)) : x === capEl ? (capLast = '', capUpdate(), null) : x.isConnected ? fillTr(x, x._prq, true) : (PERMQ.delete(x), null);
+  try {
+    let first = null; for (const x of [...PERMQ]) { first = await run(x); if (first) break }
+    if (first && first.why === 'perm') return;   // still not allowed
+    if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove());   // allowed now: the request card has done its job
+    await Promise.all([...PERMQ].map(run));
+  } finally { permBusy = false }
+}
+addEventListener('focus', e => { if (e.isTrusted) retryPerm() });
+document.addEventListener('visibilitychange', e => { if (e.isTrusted && document.visibilityState === 'visible') retryPerm() });
 const AFTER_INSIDE = /^(LI|TD|TH|DD|DT|SUMMARY|CAPTION|FIGCAPTION)$/;
 function trBlock(blk) {
   if (!S.tm || TRG.has(blk) || !blk.isConnected) return;
@@ -307,7 +386,7 @@ function rebuildTr() { for (const g of TRG.values()) undoGroup(g); TRG.clear(); 
 /* ---------- reading aid ---------- */
 const needsAid = t => /[^\x00-ɏ\s\p{P}\p{N}\p{S}]/u.test(t);
 async function aidNodes(nodes, retry) {
-  nodes = nodes.filter(n => n.isConnected && !OURS.has(n) && needsAid(n.data)); if (!nodes.length) return;
+  nodes = nodes.filter(n => n.isConnected && !AIDED.has(n) && needsAid(n.data)); if (!nodes.length) return;
   let res; try { res = await send('aid', { lang: LANG, mode: S.rd, texts: nodes.map(n => n.data) }) } catch (_) { return }
   if (!ON || !Array.isArray(res)) return; const again = [];
   nodes.forEach((n, i) => {
@@ -315,11 +394,11 @@ async function aidNodes(nodes, retry) {
     if (segs.map(x => x[0]).join('') !== n.data) { if (!retry) again.push(n); return }
     const made = [], frag = document.createDocumentFragment();
     for (const [s, r] of segs) {
-      let node; if (r) { node = document.createElement('ruby'); node.setAttribute('data-pr', ''); const tn = document.createTextNode(s); OURS.add(tn); node.append(tn); const rt = document.createElement('rt'); rt.textContent = r; node.append(rt) }
-      else { node = document.createTextNode(s); OURS.add(node) }
+      let node; if (r) { node = document.createElement('ruby'); node.setAttribute('data-pr', ''); const tn = document.createTextNode(s); OURS.add(tn); AIDED.add(tn); node.append(tn); const rt = document.createElement('rt'); rt.textContent = r; node.append(rt) }
+      else { node = document.createTextNode(s); OURS.add(node); AIDED.add(node) }
       made.push(node); frag.append(node);
     }
-    n.parentNode.insertBefore(frag, n); n.remove();
+    n.parentNode.insertBefore(frag, n); n.remove(); alignSoon();
     rec(null, () => { const first = made.find(m => m.isConnected); if (!first) return; first.parentNode.insertBefore(n, first); made.forEach(m => m.remove()) });
   });
   if (again.length) return aidNodes(again, true);
@@ -358,13 +437,25 @@ function voicesReady() {
   });
 }
 const VREG = { en: 'en-us', fr: 'fr-fr', de: 'de-de', es: 'es-es', pt: 'pt-br', it: 'it-it', nl: 'nl-nl', ru: 'ru-ru', ja: 'ja-jp', ko: 'ko-kr', zh: 'zh-cn', ar: 'ar-sa', hi: 'hi-in', sv: 'sv-se', pl: 'pl-pl', tr: 'tr-tr' };
+const netVoice = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
+/* Firefox on Linux reads its voices from Speech Dispatcher (espeak-ng, RHVoice, Piper…), which are installed on the
+   computer, but marks all of them except "default" as not local. There, every voice that isn't a known online one
+   counts as on this device. */
+const SPEECHD = /Firefox\//.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const onDeviceVoice = v => v.localService || (SPEECHD && !netVoice(v));
+const voiceLabel = v => v.name + (onDeviceVoice(v) ? ' (on device)' : ' (online)');
+/* Chromium, Chrome and Brave on Linux use the system's voices (Speech Dispatcher) only when started with
+   --enable-speech-dispatcher; without it they have no device voices at all. */
+const CHROMIUM_LINUX = /Linux/.test(navigator.userAgent) && !/Android|CrOS|Firefox\//.test(navigator.userAgent);
+const noVoiceNote = (vs, name) => CHROMIUM_LINUX && !vs.some(onDeviceVoice)
+  ? 'This browser can’t use the voices installed on your computer yet. On Linux, Chromium-based browsers (Chromium, Chrome, Brave) use them only when started with --enable-speech-dispatcher: add that line to the browser’s flags file (for example ~/.config/chromium-flags.conf or ~/.config/brave-flags.conf on Arch), or to its launcher, and restart the browser. Or choose Google’s online voice under Voice.'
+  : 'This device has no offline voice for ' + name + '. You can choose another voice, or Google’s online voice, under Voice.';
 function autoVoice(vs, lang) {
   const norm = v => String(v.lang || '').toLowerCase().replace(/_/g, '-');
   const want = lang === 'zh' ? 'zh-cn' : String(lang).toLowerCase(), b = want.split('-')[0];
   let c = vs.filter(v => { const l = norm(v); return l === b || l.startsWith(b + '-') });
-  const net = v => /^google\b|\b(online|network)\b/i.test(v.name);   // Chrome's Google voices, Edge's online voices
-  const local = c.filter(v => v.localService);
-  if (local.length) c = local; else if (vs.some(v => v.localService)) return null; else c = c.filter(v => !net(v));
+  const local = c.filter(onDeviceVoice);
+  if (local.length) c = local; else if (vs.some(onDeviceVoice)) return null; else c = c.filter(v => !netVoice(v));
   if (!c.length) return null;
   const pref = (navigator.languages || []).map(x => x.toLowerCase());
   const score = v => {
@@ -387,7 +478,7 @@ function speak(t) {
     if (!('speechSynthesis' in window)) { toast('This browser has no built-in voices. To use Google’s online voice, choose it under Voice in 文A.'); return res(false) }
     const vs = await voicesReady();
     const v = voiceFor(vs, m, lang);
-    if (!v) { toast('This device has no offline voice for ' + lname(lang) + '. You can choose another voice, or Google’s online voice, under Voice in 文A.'); return res(false) }
+    if (!v) { toast(noVoiceNote(vs, lname(lang)).replace(/under Voice\.$/, 'under Voice in 文A.'), 15000); return res(false) }
     try { speechSynthesis.cancel() } catch (_) {}
     const u = new SpeechSynthesisUtterance(t); u.lang = v.lang || (lang === 'zh' ? 'zh-CN' : lang); u.voice = v; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
   });
@@ -455,6 +546,35 @@ addEventListener('keydown', e => {
   e.preventDefault(); e.stopImmediatePropagation(); if (e.isTrusted && btn._pr) playFrom(btn);
 }, true);
 
+/* ---------- text size of translations (translation mode, video subtitles), tapped words and the reading aid ---------- */
+const SZ_MIN = 50, SZ_MAX = 200, SZ_STEP = 10;
+const sizeOf = v => (Number.isFinite(+v) && +v ? Math.max(SZ_MIN, Math.min(SZ_MAX, Math.round(+v / SZ_STEP) * SZ_STEP)) : 100);
+/* − 100% + */
+function stepper(label, key) {
+  const box = E('div', 'pr-stp'), row = E('span'), minus = E('button', null, '−'), val = E('output'), plus = E('button', null, '+');
+  const show = () => { const v = sizeOf(S[key]); val.textContent = v + '%'; minus.disabled = v <= SZ_MIN; plus.disabled = v >= SZ_MAX };
+  const step = d => { const v = sizeOf(sizeOf(S[key]) + d); S = { ...S, [key]: v }; show(); setSetting({ [key]: v }) };
+  minus.title = 'Smaller'; plus.title = 'Larger'; minus.setAttribute('aria-label', label + ': smaller'); plus.setAttribute('aria-label', label + ': larger');
+  minus.onclick = () => step(-SZ_STEP); plus.onclick = () => step(SZ_STEP);
+  row.append(minus, val, plus); box.append(E('span', null, label), row); show(); return box;
+}
+function applySizes() {
+  const h = document.documentElement;
+  h.style.setProperty('--pr-trs', String(sizeOf(S.trs) / 100)); h.style.setProperty('--pr-ats', String(sizeOf(S.ats) / 100)); h.style.setProperty('--pr-rds', String(sizeOf(S.rds) / 100));
+}
+/* colours are chosen on the settings page only; unset means the add-on's own (lighter on dark pages) */
+const CVARS = { cs: '--pr-cs', ca: '--pr-ca', cr: '--pr-cr', ct: '--pr-ct' }, HEX = /^#[0-9a-f]{6}$/i;
+function applyColours() {
+  const h = document.documentElement;
+  for (const [k, v] of Object.entries(CVARS)) if (HEX.test(S[k] || '')) h.style.setProperty(v, S[k]); else h.style.removeProperty(v);
+  h.toggleAttribute('data-pr-ct', HEX.test(S.ct || ''));
+}
+function removeSizes() {
+  const h = document.documentElement; h.style.removeProperty('--pr-trs'); h.style.removeProperty('--pr-ats'); h.style.removeProperty('--pr-rds');
+  for (const v of Object.values(CVARS)) h.style.removeProperty(v); h.removeAttribute('data-pr-ct');
+  if (h.getAttribute('style') === '') h.removeAttribute('style');
+}
+
 /* ---------- controls ---------- */
 let dot = null, dotT = 0;
 function minimise(on, quiet) {
@@ -471,13 +591,21 @@ function sel(label, opts, val, on) {
   for (const [v, n] of opts) { const o = E('option', null, n); o.value = v; s.append(o) }
   s.value = val; s.onchange = () => on(s.value); l.append(s); return l;
 }
+/* the voice list can fill in a moment after reading mode starts (Speech Dispatcher on Linux, Chrome): update it */
+if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', () => {
+  const s = ON && sheet && !sheet.hidden && [...sheet.querySelectorAll('label')].find(l => l.firstChild && l.firstChild.textContent === 'Voice');
+  if (!s) return; const box = s.querySelector('select'), cur = box.value; box.replaceChildren();
+  for (const [v, n] of voiceOpts()) { const o = E('option', null, n); o.value = v; box.append(o) }
+  box.value = [...box.options].some(o => o.value === cur) ? cur : 'auto';
+});
 function voiceOpts() {
   const b = LANG.toLowerCase().split('-')[0], vs = 'speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(b)) : [];
-  return [['auto', 'Automatic (this device)'], ['online', 'Online voice (Google)'], ...vs.map(v => ['v:' + v.voiceURI, v.name + (v.localService ? ' (on device)' : ' (web)')])];
+  return [['auto', 'Automatic (this device)'], ['online', 'Online voice (Google)'], ...vs.map(v => ['v:' + v.voiceURI, voiceLabel(v)])];
 }
 async function setSetting(patch) {
   const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
-  if ('rd' in patch) rebuildAll();
+  if ('trs' in patch || 'ats' in patch || 'rds' in patch) { applySizes(); capKey = ''; capPlace(); alignSoon() }
+  else if ('rd' in patch) rebuildAll();
   else if ('pm' in patch) { if (PM) { stopRead(); playOff(); reobserve() } }
   else if ('tm' in patch || 'tg' in patch || 'eng' in patch || 'tl' in patch) {
     rebuildTr();
@@ -492,6 +620,9 @@ function buildSheet() {
     sel('Translation engine', ENGINES, ENGINES.some(x => x[0] === S.eng) ? S.eng : 'google', v => setSetting({ eng: v, engUser: true })),
     sel('Reading aid', [['off', 'Off'], ['kana', 'Kana / native script'], ['rom', 'Romaji / Latin letters']], S.rd || 'off', v => setSetting({ rd: v })),
     sel('Translation mode', [['off', 'Off'], ['par', 'Under each paragraph'], ['sent', 'Line by line']], S.tm ? (S.tg || 'par') : 'off', v => setSetting(v === 'off' ? { tm: false } : { tm: true, tg: v })),
+    stepper('Translation text size', 'trs'),
+    stepper('Tapped word text size', 'ats'),
+    stepper('Reading aid text size', 'rds'),
     sel('Read aloud', PMODES, pmode(), v => setSetting({ pm: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );
@@ -527,30 +658,36 @@ async function detectPage() {
   const t = (document.querySelector('article,main,[role=main]') || document.body).innerText || '';
   return send('detect', { text: t.slice(0, 3000), hint: document.documentElement.lang }).catch(() => 'en');
 }
+/* Tapped words stay: they are put back at the same place in the text after everything else is rebuilt.
+   Only tapping a highlighted word again (or switching reading mode off) removes it. */
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
+  const kept = ANNS.filter(a => a.wrap.isConnected).map(a => { const [s, e] = annIdx(a); return { blk: a.blk, s, e, eng: a.eng, kind: a.kind, txt: a.txt, title: a.x.title, lang: a.lang, raw: joinText(textNodes(a.base)) } });
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); PERMQ.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
+  /* only where the same text is still there (YouTube reuses parts of the page for the next video) */
+  for (const k of kept) if (k.blk.isConnected && joinText(textNodes(k.blk)).slice(k.s, k.e) === k.raw) annotate(k.blk, k.s, k.e, k);
   reobserve(); capUpdate();
 }
 
 /* ---------- subtitles on video sites (YouTube, Netflix) ---------- */
 const SUBS = [
-  { host: /(^|\.)youtube\.com$/, box: '#movie_player .ytp-caption-window-container', seg: '.ytp-caption-segment', win: '.caption-window', player: b => b.closest('#movie_player') },
+  { host: /(^|\.)youtube\.com$/, box: '#movie_player .ytp-caption-window-container', seg: '.ytp-caption-segment', win: '.caption-window', player: b => b.closest('#movie_player'),
+    bar: '.ytp-chrome-bottom', barHidden: pl => pl.classList.contains('ytp-autohide') || pl.classList.contains('ytp-hide-controls') },
   { host: /(^|\.)netflix\.com$/, box: '.player-timedtext', seg: '.player-timedtext-text-container', win: null,
     player: b => b.closest('[data-uia="player"], .watch-video--player-view, .watch-video, .NFPlayer') || b.parentElement },
 ].find(p => p.host.test(location.hostname)) || null;
 const SUBSEL = '.ytp-caption-window-container,.player-timedtext';
-let capPos = null, capMo = null, capEl = null, capT = 0, capLast = '', capBox = null, capTimer = 0, subLangText = '', subLangDone = false, subLangStep = 0;
+let capPos = null, capMo = null, capEl = null, capT = 0, capLast = '', capBox = null, capTimer = 0, capRaf = 0, capKey = '', capSide = 'below', subLangText = '', subLangDone = false, subLangStep = 0;
 function subSetup() {
   if (!SUBS || !ON) return;
   const box = document.querySelector(SUBS.box);
   if (!box || capBox === box) return;
-  capMo && capMo.disconnect(); capBox = box; subLangText = ''; subLangDone = LANG_SET; subLangStep = 0; capLast = '';
+  capMo && capMo.disconnect(); capBox = box; capKey = ''; subLangText = ''; subLangDone = LANG_SET; subLangStep = 0; capLast = '';
   const pl = SUBS.player(box) || box.parentElement;
   if (!capEl) { capEl = E('pr-captr'); capEl.hidden = true }
   if (getComputedStyle(pl).position === 'static') { pl.style.setProperty('position', 'relative'); capPos = pl }
-  pl.append(capEl);
+  pl.append(capEl); capLoop();
   capMo = new MutationObserver(() => { clearTimeout(capT); capT = setTimeout(capUpdate, 120) });
   capMo.observe(box, { childList: true, subtree: true, characterData: true });
   capUpdate();
@@ -573,17 +710,64 @@ function capUpdate() {
   if (text) subLanguage(text);
   if (S.rd !== 'off' && AID_LANGS.has(LANG)) for (const s of segs) if (!s.hasAttribute('data-pr-aid')) { s.setAttribute('data-pr-aid', ''); aidNodes(textNodes(s)) }
   if (!S.tm || !text) { capEl.hidden = true; capLast = ''; return }
-  const win = SUBS.win && capBox.querySelector(SUBS.win), pl = capEl.parentElement;
-  const r = win ? win.getBoundingClientRect() : subRect(segs); if (!r) { capEl.hidden = true; return }
   if (text !== capLast) { capLast = text; fillTr(capEl, text) }
-  capEl.hidden = false;
-  const tn = textNodes(capBox)[0], fs = tn && parseFloat(getComputedStyle(tn.parentElement).fontSize);
-  if (fs) capEl.style.setProperty('font-size', Math.max(14, Math.round(fs * 0.75)) + 'px', 'important');
-  const pr = pl.getBoundingClientRect(), w = Math.min(pr.width, Math.max(r.width, pr.width * 0.4));
-  capEl.style.setProperty('left', Math.max(0, Math.min((r.left + r.right) / 2 - pr.left - w / 2, pr.width - w)) + 'px', 'important');
-  capEl.style.setProperty('width', w + 'px', 'important');
-  const below = r.bottom - pr.top + 4, h = capEl.offsetHeight;
-  capEl.style.setProperty('top', (below + h < pr.height ? below : Math.max(0, r.top - pr.top - h - 4)) + 'px', 'important');
+  capEl.hidden = false; capKey = ''; capPlace();
+}
+/* The translated line sits just below the original subtitle (or just above it when there is no room below),
+   always inside the player and never over the original. It is placed again on every frame in which anything
+   it depends on moved: the subtitle (the site moves it when its controls show, and YouTube lets you drag it),
+   the player (resize, theatre mode, full screen, mini player) or the translation's own text. */
+function capRects(pl) {
+  const segs = [...capBox.querySelectorAll(SUBS.seg)], win = SUBS.win && capBox.querySelector(SUBS.win);
+  let r = subRect(segs);
+  if (r && win) { const q = win.getBoundingClientRect(); if (q.width && q.height) r = { left: Math.min(r.left, q.left), top: Math.min(r.top, q.top), right: Math.max(r.right, q.right), bottom: Math.max(r.bottom, q.bottom) } }
+  if (!r) return null; r.width = r.right - r.left;
+  const p = pl.getBoundingClientRect(); if (p.width < 40 || p.height < 40) return null;
+  const b = { left: p.left + pl.clientLeft, top: p.top + pl.clientTop, right: p.right, bottom: p.bottom };
+  /* YouTube's control bar, while it shows, is not part of the picture */
+  const bar = SUBS.bar && !SUBS.barHidden(pl) && pl.querySelector(SUBS.bar), bq = bar && bar.getBoundingClientRect();
+  if (bq && bq.height && bq.top > b.top + p.height / 2 && bq.top < b.bottom && r.bottom <= bq.top + 2) b.bottom = bq.top;
+  const tn = textNodes(capBox)[0], fs = parseFloat(getComputedStyle(tn ? tn.parentElement : capBox).fontSize) || 16;
+  return { r, b, ox: b.left, oy: b.top, fs };
+}
+function capPlace() {
+  if (!capEl || capEl.hidden || !capBox || !capBox.isConnected) return;
+  const pl = SUBS.player(capBox) || capBox.parentElement; if (!pl) return;
+  if (capEl.parentElement !== pl) { if (getComputedStyle(pl).position === 'static') { pl.style.setProperty('position', 'relative'); capPos = pl } pl.append(capEl) }
+  const g = capRects(pl); if (!g) { capEl.style.setProperty('visibility', 'hidden', 'important'); return }
+  const { r, b } = g, k = [r.left, r.top, r.right, r.bottom, b.left, b.top, b.right, b.bottom, g.fs, S.trs, capEl.textContent].map(x => typeof x === 'number' ? Math.round(x) : x).join('|');
+  if (k === capKey) return; capKey = k;
+  const st = (n, v) => capEl.style.setProperty(n, v, 'important'), GAP = 4, PAD = 4;
+  const W = Math.max(40, b.right - b.left - 2 * PAD), space = { below: b.bottom - r.bottom - GAP - PAD, above: r.top - b.top - GAP - PAD };
+  const order = capSide === 'above' ? ['above', 'below'] : ['below', 'above'];
+  const f0 = Math.max(12, g.fs * 0.75) * (sizeOf(S.trs) / 100), fMin = Math.min(f0, Math.max(9, f0 * 0.6));
+  st('visibility', 'visible'); st('max-height', 'none'); st('overflow', 'visible');
+  let fit = null;
+  /* first the size you chose, then wider (fewer lines), then a smaller font, until it fits beside the subtitle */
+  for (let f = f0; !fit; f = Math.max(fMin, f * 0.88)) {
+    st('font-size', f.toFixed(1) + 'px');
+    for (const w of [Math.min(W, Math.max(r.width, W * 0.5)), W]) {
+      st('width', w + 'px'); const h = capEl.offsetHeight;
+      const side = order.find(sd => h <= space[sd]); if (side) { fit = { w, h, side }; break }
+    }
+    if (f === fMin && !fit) break;
+  }
+  if (!fit) {   /* nothing fits: use the larger gap and cut the text there, rather than cover the subtitle or leave the video */
+    const side = space.below >= space.above ? 'below' : 'above', h = Math.max(0, space[side]);
+    st('width', W + 'px'); st('max-height', h + 'px'); st('overflow', 'hidden'); fit = { w: W, h, side };
+    if (h < 8) st('visibility', 'hidden');
+  }
+  capSide = fit.side;
+  const cx = (r.left + r.right) / 2 - g.ox, left = Math.max(PAD, Math.min(cx - fit.w / 2, b.right - b.left - fit.w - PAD));
+  const top = fit.side === 'below' ? r.bottom - g.oy + GAP : r.top - g.oy - GAP - fit.h;
+  st('left', left + 'px'); st('top', top + 'px');
+}
+function capLoop() {
+  cancelAnimationFrame(capRaf);
+  const tick = n => { if (!ON) return; capRaf = requestAnimationFrame(() => tick(n + 1));
+    if (!capBox || !capBox.isConnected) { if (capEl) capEl.hidden = true; if (n % 15 === 0) subSetup(); return }
+    capPlace() };
+  tick(0);
 }
 /* Netflix lays an invisible control layer over its subtitles, so find the word by position */
 function subWordAt(x, y) {
@@ -604,7 +788,8 @@ async function enable() {
   h.classList.add('pr-on'); if (isDark()) h.setAttribute('data-pr-dark', '');
   buildUI();
   S = await send('settings').catch(() => ({ tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto' }));
-  if (S.mini) minimise(true, true);
+  applySizes(); applyColours(); if (S.mini) minimise(true, true);
+  if ('speechSynthesis' in window) speechSynthesis.getVoices();   // starts loading the voice list
   LANG = await detectPage();
   if (!ON) return;
   io = new IntersectionObserver(onIO, { rootMargin: '300px 0px' });
@@ -616,13 +801,13 @@ async function enable() {
 }
 function disable() {
   ON = false; stopRead(); PM = false; closePop(); G = null;
-  io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer);
+  io && io.disconnect(); mo && mo.disconnect(); capMo && capMo.disconnect(); io = mo = capMo = null; capBox = null; clearInterval(capTimer); cancelAnimationFrame(capRaf);
   for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); PERMQ.clear(); AIDB = new WeakSet(); BLOCKS = new Set();
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
   if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
-  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark');
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); removeSizes();
   send('state', { on: false }).catch(() => {});
   return false;
 }

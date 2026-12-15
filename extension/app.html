@@ -70,6 +70,18 @@
               <option value="sent">Line by line</option>
             </select></label
           >
+          <div class="stp" data-k="trs">
+            <span>Translation text size</span>
+            <span><button type="button" data-d="-10" aria-label="Translation text size: smaller" title="Smaller">−</button><output></output><button type="button" data-d="10" aria-label="Translation text size: larger" title="Larger">+</button></span>
+          </div>
+          <div class="stp" data-k="ats">
+            <span>Tapped word text size</span>
+            <span><button type="button" data-d="-10" aria-label="Tapped word text size: smaller" title="Smaller">−</button><output></output><button type="button" data-d="10" aria-label="Tapped word text size: larger" title="Larger">+</button></span>
+          </div>
+          <div class="stp" data-k="rds">
+            <span>Reading aid text size</span>
+            <span><button type="button" data-d="-10" aria-label="Reading aid text size: smaller" title="Smaller">−</button><output></output><button type="button" data-d="10" aria-label="Reading aid text size: larger" title="Larger">+</button></span>
+          </div>
           <label
             >Read aloud
             <select id="pm">
@@ -83,6 +95,29 @@
         <p class="mut small">
           The voice list shows the voices for the language chosen under Practice. “On device” translation downloads
           Mozilla's language models once and then works offline.
+        </p>
+        <h2>Colours</h2>
+        <div class="form">
+          <div class="clr" data-k="cs" data-def="#ffe9a0">
+            <span>Translated subtitle on videos</span>
+            <span><input type="color" aria-label="Translated subtitle on videos colour" /><button type="button">Default</button></span>
+          </div>
+          <div class="clr" data-k="ca" data-def="#b4470d">
+            <span>Tapped word translation</span>
+            <span><input type="color" aria-label="Tapped word translation colour" /><button type="button">Default</button></span>
+          </div>
+          <div class="clr" data-k="cr" data-def="#0e6a6e">
+            <span>Reading aid (kana, romaji, pinyin…)</span>
+            <span><input type="color" aria-label="Reading aid (kana, romaji, pinyin…) colour" /><button type="button">Default</button></span>
+          </div>
+          <div class="clr" data-k="ct" data-def="#1b2629">
+            <span>Translation mode text</span>
+            <span><input type="color" aria-label="Translation mode text colour" /><button type="button">Default</button></span>
+          </div>
+        </div>
+        <p class="mut small">
+          “Default” uses the add-on's own colours, which switch to lighter ones on dark pages. A page that is already
+          open picks up new colours the next time you turn reading mode on there.
         </p>
       </section>
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Multilingual Reading System",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "description": "Read any page, YouTube or Netflix in another language: tap words for inline translations (on device), offline dictionaries, flashcards.",
   "icons": {
     "48": "icons/icon.svg",
