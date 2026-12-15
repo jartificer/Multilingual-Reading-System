@@ -148,11 +148,47 @@ function annotate(blk, s, e) {
 }
 function removeAnn(a, quiet) {
   a.mo && a.mo.disconnect(); undoGroup(a.grp); ANNS = ANNS.filter(x => x !== a);
-  if (popAnn === a) closePop(); if (!quiet) refreshChips(a.blk);
+  if (popAnn === a) closePop(); if (!quiet) refreshChips(a.blk); alignSoon();
 }
 function setTxt(a, txt, kind, title) {
   a.txt = txt; a.kind = kind; const x = a.x; x.textContent = txt; x.classList.toggle('ld', kind === 'load');
-  x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl;
+  x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl; alignSoon();
+}
+/* Translations of tapped words on the same line sit at the same height, above any reading aid on that line
+   (furigana, pinyin…), whether or not the tapped word itself has a reading. Browsers lay out <ruby> inside the
+   word's box differently (Firefox makes the box taller, Chrome lets the reading overflow), so this measures
+   the line and gives each word's box the room it needs above the text. */
+let alignT = 0;
+function alignSoon() { if (!alignT) alignT = requestAnimationFrame(() => { alignT = 0; if (ON) alignAll() }) }
+function textTopOf(a) {
+  const n = textNodes(a.base)[0]; if (!n) return null;
+  const r = document.createRange(); r.selectNodeContents(n); const q = r.getClientRects()[0]; return q ? q.top : null;
+}
+function alignAll() {
+  const byBlk = new Map(); for (const a of ANNS) if (a.wrap.isConnected) { if (!byBlk.has(a.blk)) byBlk.set(a.blk, []); byBlk.get(a.blk).push(a) }
+  for (const [blk, list] of byBlk) {
+    for (const a of list) a.base.style.setProperty('padding-top', '0px', 'important');
+    const rts = [...blk.querySelectorAll('ruby[data-pr] > rt')];
+    let left = list;
+    while (left.length) {
+      const m = left.map(a => ({ a, t: textTopOf(a), ab: a.base.getBoundingClientRect().top, fs: parseFloat(getComputedStyle(a.base).fontSize) || 16 })).filter(x => x.t != null);
+      if (!m.length) break;
+      const top = Math.min(...m.map(x => x.t)), row = m.filter(x => x.t - top < x.fs * 0.5), fs = row[0].fs;
+      /* the room the readings on this line take above the text */
+      let room = 0;
+      for (const rt of rts) { const q = rt.getBoundingClientRect(); if (q.height && q.bottom <= top + fs * 0.5 && q.bottom >= top - fs * 0.7) room = Math.max(room, top - q.top) }
+      /* every word box on the line gets the same height above its text: the largest one, or the readings' */
+      const gap = Math.max(room, ...row.map(x => x.t - x.ab)), pad = new Map(row.map(x => [x.a, 0]));
+      for (let k = 0; k < 4; k++) {   /* adding room can change how the browser lays out the reading, so check again */
+        let moved = false;
+        for (const x of row) { const t = textTopOf(x.a); if (t == null) continue; const d = gap - (t - x.a.base.getBoundingClientRect().top);
+          if (Math.abs(d) > 0.5) { const v = Math.max(0, pad.get(x.a) + d); if (Math.abs(v - pad.get(x.a)) > 0.5) { pad.set(x.a, v); moved = true } } }
+        if (!moved) break;
+        for (const [a, v] of pad) a.base.style.setProperty('padding-top', v.toFixed(1) + 'px', 'important');
+      }
+      left = left.filter(a => !row.some(x => x.a === a));
+    }
+  }
 }
 let slowHint = 0, noteShown = new Set();
 /* Chrome version: the first time a model is needed, a large card in the middle of the page asks for the permission
@@ -298,7 +334,7 @@ addEventListener('selectstart', e => { if (ON && G) e.preventDefault() }, true);
 addEventListener('contextmenu', e => { if (ON && G && G.touch) e.preventDefault() }, true);
 addEventListener('keydown', e => { if (ON && e.key === 'Escape') { closePop(); if (sheet) sheet.hidden = true; if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove()) } }, true);
 addEventListener('scroll', () => { if (ON) { clearSel(); placePop() } }, true);
-addEventListener('resize', () => { if (ON) placePop() });
+addEventListener('resize', () => { if (ON) { placePop(); alignSoon() } });
 
 /* ---------- translation mode ---------- */
 function okForTr(blk, txt) { return blk !== document.body && txt.replace(/\s+/g, ' ').trim().length >= 6 && hasL(txt) && !blk.closest(LOW) && !blk.closest('pr-ui') }
@@ -340,7 +376,7 @@ async function aidNodes(nodes, retry) {
       else { node = document.createTextNode(s); OURS.add(node) }
       made.push(node); frag.append(node);
     }
-    n.parentNode.insertBefore(frag, n); n.remove(); document.documentElement.setAttribute('data-pr-rd', '');
+    n.parentNode.insertBefore(frag, n); n.remove(); alignSoon();
     rec(null, () => { const first = made.find(m => m.isConnected); if (!first) return; first.parentNode.insertBefore(n, first); made.forEach(m => m.remove()) });
   });
   if (again.length) return aidNodes(again, true);
@@ -527,7 +563,7 @@ function voiceOpts() {
 }
 async function setSetting(patch) {
   const old = S; S = await send('setSettings', { patch }).catch(() => ({ ...S, ...patch }));
-  if ('trs' in patch || 'ats' in patch || 'rds' in patch) { applySizes(); capKey = ''; capPlace() }
+  if ('trs' in patch || 'ats' in patch || 'rds' in patch) { applySizes(); capKey = ''; capPlace(); alignSoon() }
   else if ('rd' in patch) rebuildAll();
   else if ('pm' in patch) { if (PM) { stopRead(); playOff(); reobserve() } }
   else if ('tm' in patch || 'tg' in patch || 'eng' in patch || 'tl' in patch) {
@@ -583,7 +619,7 @@ async function detectPage() {
 }
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
-  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true; document.documentElement.removeAttribute('data-pr-rd');
+  undoAll(); ANNS = []; TRG.clear(); PBG.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   reobserve(); capUpdate();
 }
@@ -724,7 +760,7 @@ function disable() {
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
   clearTimeout(dotT); ui && ui.remove(); ui = null; dot = null; capEl && capEl.remove(); capEl = null;
   if (capPos) { capPos.style.removeProperty('position'); if (!capPos.getAttribute('style')) capPos.removeAttribute('style'); capPos = null }
-  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); h.removeAttribute('data-pr-rd'); removeSizes();
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); removeSizes();
   send('state', { on: false }).catch(() => {});
   return false;
 }
@@ -738,7 +774,7 @@ function cleanupLeftovers() {
   document.querySelectorAll('.pr-reading').forEach(e => e.classList.remove('pr-reading'));
   document.querySelectorAll('[data-pr-aid]').forEach(e => e.removeAttribute('data-pr-aid'));
   for (const p of fix) if (p.isConnected) p.normalize();
-  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark'); h.removeAttribute('data-pr-rd');
+  const h = document.documentElement; h.classList.remove('pr-on'); h.removeAttribute('data-pr-dark');
 }
 globalThis.__PR = { toggle() { if (ON) return disable(); enable(); return true } };
 cleanupLeftovers();
