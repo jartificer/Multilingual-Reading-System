@@ -100,6 +100,27 @@ button.p {
   gap: 12px;
   flex-wrap: wrap;
 }
+.clr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.clr > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.clr input[type='color'] {
+  width: 48px;
+  height: 32px;
+  padding: 2px;
+}
+.clr button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .stp {
   display: flex;
   justify-content: space-between;
@@ -155,7 +176,7 @@ button.p {
 }
 rt {
   font-size: calc(0.45em * var(--pr-rds, 1));
-  color: var(--mut);
+  color: var(--pr-cr, var(--mut));
 }
 .ctx {
   color: var(--mut);

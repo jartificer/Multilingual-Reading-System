@@ -16,8 +16,14 @@ try {
   Object.assign(S, JSON.parse(localStorage.getItem('pr_s') || '{}') || {});
 } catch {}
 if (!S.engUser) S.eng = 'firefox';
-/* reading aid size on flashcards follows the 'Reading aid text size' setting */
-const rdSize = () => document.documentElement.style.setProperty('--pr-rds', String(Math.max(50, Math.min(200, +S.rds || 100)) / 100));
+const HEX = /^#[0-9a-f]{6}$/i;
+/* reading aid size and colour on flashcards follow the settings */
+const rdSize = () => {
+  const h = document.documentElement.style;
+  h.setProperty('--pr-rds', String(Math.max(50, Math.min(200, +S.rds || 100)) / 100));
+  if (HEX.test(S.cr || '')) h.setProperty('--pr-cr', S.cr);
+  else h.removeProperty('--pr-cr');
+};
 rdSize();
 const save = () => (localStorage.setItem('pr_s', JSON.stringify(S)), rdSize());
 let KT,
@@ -76,6 +82,7 @@ function showSettings() {
   $('#tm').value = S.tm ? S.tg || 'par' : 'off';
   $('#pm').value = ['cont', 'par', 'sent'].includes(S.pm) ? S.pm : 'cont';
   showSizes();
+  showColours();
   fillVoices();
 }
 $('#tl').onchange = e => { S.tl = e.target.value; save(); };
@@ -89,6 +96,27 @@ $('#tm').onchange = e => {
 };
 $('#tts').onchange = e => { S.tts = e.target.value; save(); };
 $('#pm').onchange = e => { S.pm = e.target.value; save(); };
+/* colours ('' = the add-on's own, which differ on light and dark pages) */
+function showColours() {
+  for (const d of document.querySelectorAll('.clr')) {
+    const v = S[d.dataset.k],
+      set = HEX.test(v || '');
+    d.querySelector('input').value = set ? v : d.dataset.def;
+    d.querySelector('button').disabled = !set;
+  }
+}
+for (const d of document.querySelectorAll('.clr')) {
+  d.querySelector('input').oninput = e => {
+    S[d.dataset.k] = e.target.value;
+    save();
+    d.querySelector('button').disabled = false;
+  };
+  d.querySelector('button').onclick = () => {
+    S[d.dataset.k] = '';
+    save();
+    showColours();
+  };
+}
 /* text sizes: − 100% + (50–200%, in steps of 10) */
 const sizeOf = v => (Number.isFinite(+v) && +v ? Math.max(50, Math.min(200, Math.round(+v / 10) * 10)) : 100);
 function showSizes() {

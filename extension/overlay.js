@@ -472,8 +472,16 @@ function applySizes() {
   const h = document.documentElement;
   h.style.setProperty('--pr-trs', String(sizeOf(S.trs) / 100)); h.style.setProperty('--pr-ats', String(sizeOf(S.ats) / 100)); h.style.setProperty('--pr-rds', String(sizeOf(S.rds) / 100));
 }
+/* colours are chosen on the settings page only; unset means the add-on's own (lighter on dark pages) */
+const CVARS = { cs: '--pr-cs', ca: '--pr-ca', cr: '--pr-cr', ct: '--pr-ct' }, HEX = /^#[0-9a-f]{6}$/i;
+function applyColours() {
+  const h = document.documentElement;
+  for (const [k, v] of Object.entries(CVARS)) if (HEX.test(S[k] || '')) h.style.setProperty(v, S[k]); else h.style.removeProperty(v);
+  h.toggleAttribute('data-pr-ct', HEX.test(S.ct || ''));
+}
 function removeSizes() {
   const h = document.documentElement; h.style.removeProperty('--pr-trs'); h.style.removeProperty('--pr-ats'); h.style.removeProperty('--pr-rds');
+  for (const v of Object.values(CVARS)) h.style.removeProperty(v); h.removeAttribute('data-pr-ct');
   if (h.getAttribute('style') === '') h.removeAttribute('style');
 }
 
@@ -678,7 +686,7 @@ async function enable() {
   h.classList.add('pr-on'); if (isDark()) h.setAttribute('data-pr-dark', '');
   buildUI();
   S = await send('settings').catch(() => ({ tl: 'en', eng: 'google', rd: 'off', tm: false, tg: 'par', tts: 'auto' }));
-  applySizes(); if (S.mini) minimise(true, true);
+  applySizes(); applyColours(); if (S.mini) minimise(true, true);
   LANG = await detectPage();
   if (!ON) return;
   io = new IntersectionObserver(onIO, { rootMargin: '300px 0px' });

@@ -20,7 +20,7 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
 - **Reading aids:** furigana or romaji for Japanese, pinyin for Chinese, romanisation for Korean and Cyrillic.
 - **YouTube and Netflix:** tap words in the subtitles on the video (it pauses), with translation mode and reading aids
   there too. The translated subtitle stays on the video, just below or above the original, and never covers it.
-- **Text size** of translations, tapped-word translations and the reading aid can each be set separately.
+- **Text size and colour** of translations, tapped-word translations and the reading aid can each be set separately (colours on the settings page).
 - **Read aloud** with your device's voices: a play button by each paragraph or sentence.
 - **Offline dictionaries:** import your own (StarDict, DSL, TSV/CSV, JSON).
 - **Flashcards:** every word you look up is saved for spaced-repetition practice, with Anki export and backups that
