@@ -73,16 +73,22 @@ function evalFilter(src) {
 }
 const passes = r => { if (!r.filter_expression) return true; try { return evalFilter(r.filter_expression) } catch (_) { return null } };
 
-/* ---- Remote Settings records (refreshed daily) ---- */
+/* ---- Remote Settings records (refreshed daily; the last list is kept, so models already downloaded keep working
+   offline, when Mozilla can't be reached, and across updates of the add-on) ---- */
 const REC = {};
 async function records(coll) {
   const memo = REC[coll]; if (memo && Date.now() - memo.at < 864e5) return memo.data;
-  try { const c = JSON.parse(localStorage.getItem('pr_rs_' + coll) || 'null'); if (c && Date.now() - c.at < 864e5) { REC[coll] = c; return c.data } } catch (_) {}
-  const r = await fetch(RS_COLL + coll + '/records', { credentials: 'omit' });
-  if (!r.ok) throw Error('could not get the list of language models (HTTP ' + r.status + ')');
-  const data = (await r.json()).data || []; REC[coll] = { at: Date.now(), data };
-  try { localStorage.setItem('pr_rs_' + coll, JSON.stringify(REC[coll])) } catch (_) {}
-  return data;
+  let old = memo; try { const c = JSON.parse(localStorage.getItem('pr_rs_' + coll) || 'null'); if (c && Array.isArray(c.data)) { if (Date.now() - c.at < 864e5) { REC[coll] = c; return c.data } old = old || c } } catch (_) {}
+  try {
+    const r = await fetch(RS_COLL + coll + '/records', { credentials: 'omit' });
+    if (!r.ok) throw Error('could not get the list of language models (HTTP ' + r.status + ')');
+    const data = (await r.json()).data || []; REC[coll] = { at: Date.now(), data };
+    try { localStorage.setItem('pr_rs_' + coll, JSON.stringify(REC[coll])) } catch (_) {}
+    return data;
+  } catch (e) {
+    if (old) { REC[coll] = { at: Date.now() - 864e5 + 36e5, data: old.data }; return old.data }   // try again in an hour
+    throw e;
+  }
 }
 let ATT = null;
 async function attachmentBase() {
@@ -96,26 +102,56 @@ function pickPassing(list) {
   return list;   // outside Firefox, a model meant for another Firefox version still runs in the bundled engine
 }
 
-/* newest complete set of files (model + vocabulary, optional shortlist) for one direction */
-async function pairFiles(src, tgt) {
+/* every complete set of files (model + vocabulary, optional shortlist) for one direction, newest first */
+async function pairVersions(src, tgt) {
   const recs = await records(MODELS_COLL);
   for (const s of ALIASES[src] || [src]) for (const t of ALIASES[tgt] || [tgt]) {
     const cand = pickPassing(recs.filter(r => r.sourceLanguage === s && r.targetLanguage === t && !r.variant && inMajor(r.version, MODEL_MAJOR_MIN, MODEL_MAJOR_MAX)));
     const byVer = new Map(); for (const r of cand) { if (!byVer.has(r.version)) byVer.set(r.version, {}); const g = byVer.get(r.version); if (!g[r.fileType] || vcmp(r.version, g[r.fileType].version) >= 0) g[r.fileType] = r }
+    const list = [];
     for (const v of [...byVer.keys()].sort((a, b) => vcmp(b, a))) {
       const g = byVer.get(v); if (g.model && (g.vocab || (g.srcvocab && g.trgvocab))) {
         const files = {}; for (const k of ['model', 'lex', 'vocab', 'srcvocab', 'trgvocab']) if (g[k]) files[k] = g[k];
-        return { src: s, tgt: t, files };
+        list.push(files);
       }
     }
+    if (list.length) return { src: s, tgt: t, list };
   }
   return null;
+}
+/* The model to use for one direction. Normally the newest. When Mozilla publishes a newer model for a pair you
+   already have, the one you have keeps working while the newer one downloads in the background; it is used from
+   the next translation after it has arrived and been checked, and the older files are then deleted. */
+const fkey = r => r.id + ':' + (r.decompressedHash || r.attachment.hash);
+const hasAll = async files => (await Promise.all(Object.values(files).map(r => fhas(fkey(r))))).every(Boolean);
+async function pairFiles(src, tgt) {
+  const v = await pairVersions(src, tgt); if (!v) return null;
+  const [newest, ...older] = v.list, sel = files => ({ src: v.src, tgt: v.tgt, files });
+  if (!older.length || await hasAll(newest)) { if (older.length) dropOld(newest, older); return sel(newest) }
+  for (const o of older) if (await hasAll(o)) { fetchNewer(sel(newest), older); return sel(o) }
+  return sel(newest);
+}
+const UPD = new Set();
+function fetchNewer(sel, older) {
+  const k = fkey(sel.files.model); if (UPD.has(k)) return; UPD.add(k);
+  (async () => {
+    const urls = IN_FIREFOX ? null : await bucketFiles(sel.files).catch(() => null);
+    if (!IN_FIREFOX && !urls) throw Error('not in the model catalog');
+    for (const [t, r] of Object.entries(sel.files)) await getFile(r, urls && urls[t]);
+    dropOld(sel.files, older);
+  })().catch(() => { UPD.delete(k) });   // try again another time
+}
+function dropOld(keep, older) {
+  const k = new Set(Object.values(keep).map(fkey));
+  for (const o of older) for (const r of Object.values(o)) if (!k.has(fkey(r))) fdel(fkey(r)).catch(() => {});
 }
 
 /* ---- downloading, checking and caching files ---- */
 const fdb = () => new Promise((ok, no) => { const r = indexedDB.open('pr-models', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => ok(r.result); r.onerror = no });
 async function fget(k) { const db = await fdb(); return new Promise((ok, no) => { const q = db.transaction('f').objectStore('f').get(k); q.onsuccess = () => ok(q.result); q.onerror = no }) }
 async function fput(k, v) { const db = await fdb(); return new Promise((ok, no) => { const t = db.transaction('f', 'readwrite'); t.objectStore('f').put(v, k); t.oncomplete = () => ok(); t.onerror = no }) }
+async function fhas(k) { const db = await fdb(); return new Promise((ok, no) => { const q = db.transaction('f').objectStore('f').count(k); q.onsuccess = () => ok(q.result > 0); q.onerror = no }) }
+async function fdel(k) { const db = await fdb(); return new Promise((ok, no) => { const t = db.transaction('f', 'readwrite'); t.objectStore('f').delete(k); t.oncomplete = () => ok(); t.onerror = no }) }
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const sha256 = async buf => hex(await crypto.subtle.digest('SHA-256', buf));
 const isZstd = u => u[0] === 0x28 && u[1] === 0xb5 && u[2] === 0x2f && u[3] === 0xfd;
@@ -159,7 +195,7 @@ const gunzip = buf => new Response(new Blob([buf]).stream().pipeThrough(new Deco
 
 const DL = new Map();
 function getFile(rec, bucketUrl) {
-  const key = rec.id + ':' + (rec.decompressedHash || rec.attachment.hash);
+  const key = fkey(rec);
   if (!DL.has(key)) DL.set(key, (async () => {
     const cached = await fget(key).catch(() => null); if (cached) return cached;
     let buf;
@@ -200,14 +236,15 @@ function ensureWasm() {
   return WASM;
 }
 async function ensurePair(sel) {
-  const key = sel.src + '>' + sel.tgt;
+  const pair = sel.src + '>' + sel.tgt, key = pair + '@' + sel.files.model.id;
   if (LOADED.has(key)) { LOADED.set(key, Date.now()); return key }
   if (!LOADING.has(key)) LOADING.set(key, (async () => {
-    const have = await Promise.all(Object.values(sel.files).map(r => fget(r.id + ':' + (r.decompressedHash || r.attachment.hash)).then(Boolean, () => false)));
+    const have = await Promise.all(Object.values(sel.files).map(r => fhas(fkey(r)).catch(() => false)));
     const urls = IN_FIREFOX || have.every(Boolean) ? null : await bucketFiles(sel.files).catch(e => { if (e instanceof NeedPerm) throw e; return null });   // see BUCKET
     const buffers = {}; for (const [t, r] of Object.entries(sel.files)) buffers[t] = (await getFile(r, urls && urls[t])).slice(0);
     await call('load', { key, src: sel.src, tgt: sel.tgt, buffers, modelName: sel.files.model.name }, Object.values(buffers));
     LOADED.set(key, Date.now());
+    for (const old of [...LOADED.keys()]) if (old !== key && old.startsWith(pair + '@')) { LOADED.delete(old); call('unload', { key: old }).catch(() => {}) }   // an older model of the same pair
     while (LOADED.size > 4) { const [old] = [...LOADED.entries()].sort((a, b) => a[1] - b[1])[0]; LOADED.delete(old); call('unload', { key: old }).catch(() => {}) }
   })().finally(() => LOADING.delete(key)));
   await LOADING.get(key); return key;
