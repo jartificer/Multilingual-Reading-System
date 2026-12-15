@@ -155,7 +155,21 @@ function setTxt(a, txt, kind, title) {
   x.title = title || (kind === 'saved' ? 'Saved translation' : ''); x.lang = S.tl;
 }
 let slowHint = 0, noteShown = new Set();
-const askPerm = note => toast(note, 12000, ['Allow…', () => { toastEl.hidden = true; send('openApp', { view: 'settings' }).catch(() => {}) }]);
+/* Chrome version: the first time a model is needed, a large card in the middle of the page asks for the permission
+   (granted on the settings page, because it needs a click there). After "Not now" only a short reminder shows. */
+let askShown = false;
+function askPerm(note) {
+  const open = () => { if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove()); toastEl.hidden = true; send('openApp', { view: 'settings' }).catch(() => {}) };
+  if (askShown || !ui) return toast(note, 12000, ['Allow…', open]);
+  askShown = true;
+  const card = E('div', 'pr-ask'), ok = E('button', 'p', 'Allow model downloads'), no = E('button', null, 'Not now'), row = E('div', 'pr-row');
+  card.setAttribute('role', 'alertdialog'); card.setAttribute('aria-label', 'Allow on-device translation');
+  card.append(E('b', null, 'Allow on-device translation'),
+    E('p', null, 'To translate on this device, the extension needs your permission to download Mozilla’s language model for this language pair (once, about 20–40 MB). None of your text is sent.'),
+    E('p', null, 'Allow it on the settings page that opens, then tap a word again.'), row);
+  ok.onclick = open; no.onclick = () => card.remove(); row.append(ok, no);
+  ui.append(card); ok.focus({ preventScroll: true });
+}
 /* translation through the background (on-device engine, or an online one) */
 function translateText(eng, q) {
   const p = send('tr', { eng: engFor(eng), q, sl: LANG, tl: S.tl });
@@ -282,7 +296,7 @@ addEventListener('touchmove', e => { if (ON && G && G.mode) e.preventDefault() }
 addEventListener('dragstart', e => { if (ON && G) e.preventDefault() }, true);
 addEventListener('selectstart', e => { if (ON && G) e.preventDefault() }, true);
 addEventListener('contextmenu', e => { if (ON && G && G.touch) e.preventDefault() }, true);
-addEventListener('keydown', e => { if (ON && e.key === 'Escape') { closePop(); if (sheet) sheet.hidden = true } }, true);
+addEventListener('keydown', e => { if (ON && e.key === 'Escape') { closePop(); if (sheet) sheet.hidden = true; if (ui) ui.querySelectorAll('.pr-ask').forEach(c => c.remove()) } }, true);
 addEventListener('scroll', () => { if (ON) { clearSel(); placePop() } }, true);
 addEventListener('resize', () => { if (ON) placePop() });
 

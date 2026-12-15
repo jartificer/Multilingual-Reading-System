@@ -222,8 +222,18 @@ rt {
 }
 #perm {
   background: var(--pn);
-  border: 2px solid var(--ac);
-  border-radius: 10px;
-  padding: 4px 14px 14px;
-  margin-bottom: 14px;
+  border: 3px solid var(--ac);
+  border-radius: 12px;
+  padding: 8px 18px 18px;
+  margin-bottom: 18px;
+  font-size: 16px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+#perm b {
+  font-size: 19px;
+}
+#permok {
+  font-size: 17px;
+  font-weight: 600;
+  padding: 10px 20px;
 }
