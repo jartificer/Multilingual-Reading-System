@@ -25,7 +25,7 @@ const LOW = 'nav,[role=navigation],[role=menu],[role=menubar],[role=tablist],[ro
 let ON = false, S = {}, LANG = 'en', LANG_SET = false, J = [], ANNS = [], G = null, suppressUntil = 0, bypass = false;
 let io = null, mo = null, ui = null, bar = null, sheet = null, pop = null, selLayer = null, toastEl = null, popAnn = null, RD = null;
 let PM = false, PBG = new Map();   // play mode: play buttons by block
-let BLOCKS = new Set(), TRG = new Map(), AIDB = new WeakSet(), OURS = new WeakSet();
+let BLOCKS = new Set(), TRG = new Map(), AIDB = new WeakSet(), OURS = new WeakSet(), AIDED = new WeakSet();   // AIDED: text the reading aid made
 
 /* ---------- change journal ---------- */
 function rec(grp, undo) { const e = { undo, done: false }; J.push(e); if (grp) grp.push(e); return e }
@@ -126,7 +126,8 @@ function wrapRange(sn, so, en, eo, grp) {
   rec(grp, () => { if (!wrap.parentNode) return; const p = wrap.parentNode; while (base.firstChild) p.insertBefore(base.firstChild, wrap); wrap.remove() });
   return { wrap, at, base };
 }
-function annotate(blk, s, e) {
+/* keep: an annotation being put back after the page's additions were rebuilt (reading aid or language changed) */
+function annotate(blk, s, e, keep) {
   if (e <= s) return null;
   for (const a of ANNS.filter(a => a.blk === blk)) { const [as, ae] = annIdx(a); if (as < e && ae > s) removeAnn(a, true) }
   const list = textNodes(blk), full = joinText(list);
@@ -140,10 +141,11 @@ function annotate(blk, s, e) {
   const grp = [], w = wrapRange(p0.n, p0.o, p1.n, p1.o, grp);
   const x = E('span'), chip = E('b', null, '+'); chip.hidden = true; w.at.append(x, chip);
   const b = '';
-  const a = { blk, grp, wrap: w.wrap, at: w.at, base: w.base, x, chip, t, b, eng: S.eng, kind: '', txt: '' };
+  const a = { blk, grp, wrap: w.wrap, at: w.at, base: w.base, x, chip, t, b, eng: S.eng, kind: '', txt: '', lang: LANG };
   ANNS.push(a); w.at._pr = a;
-  send('word', { op: 'add', lang: LANG, t, b, c: sentenceOf(full, s) }).catch(() => {});
-  loadAnn(a); refreshChips(blk);
+  if (keep) { a.eng = keep.eng; if (keep.lang === LANG && /^(tr|saved|dict)$/.test(keep.kind)) setTxt(a, keep.txt, keep.kind, keep.title); else loadAnn(a) }
+  else { send('word', { op: 'add', lang: LANG, t, b, c: sentenceOf(full, s) }).catch(() => {}); loadAnn(a) }
+  refreshChips(blk);
   return a;
 }
 function removeAnn(a, quiet) {
@@ -383,7 +385,7 @@ function rebuildTr() { for (const g of TRG.values()) undoGroup(g); TRG.clear(); 
 /* ---------- reading aid ---------- */
 const needsAid = t => /[^\x00-ɏ\s\p{P}\p{N}\p{S}]/u.test(t);
 async function aidNodes(nodes, retry) {
-  nodes = nodes.filter(n => n.isConnected && !OURS.has(n) && needsAid(n.data)); if (!nodes.length) return;
+  nodes = nodes.filter(n => n.isConnected && !AIDED.has(n) && needsAid(n.data)); if (!nodes.length) return;
   let res; try { res = await send('aid', { lang: LANG, mode: S.rd, texts: nodes.map(n => n.data) }) } catch (_) { return }
   if (!ON || !Array.isArray(res)) return; const again = [];
   nodes.forEach((n, i) => {
@@ -391,8 +393,8 @@ async function aidNodes(nodes, retry) {
     if (segs.map(x => x[0]).join('') !== n.data) { if (!retry) again.push(n); return }
     const made = [], frag = document.createDocumentFragment();
     for (const [s, r] of segs) {
-      let node; if (r) { node = document.createElement('ruby'); node.setAttribute('data-pr', ''); const tn = document.createTextNode(s); OURS.add(tn); node.append(tn); const rt = document.createElement('rt'); rt.textContent = r; node.append(rt) }
-      else { node = document.createTextNode(s); OURS.add(node) }
+      let node; if (r) { node = document.createElement('ruby'); node.setAttribute('data-pr', ''); const tn = document.createTextNode(s); OURS.add(tn); AIDED.add(tn); node.append(tn); const rt = document.createElement('rt'); rt.textContent = r; node.append(rt) }
+      else { node = document.createTextNode(s); OURS.add(node); AIDED.add(node) }
       made.push(node); frag.append(node);
     }
     n.parentNode.insertBefore(frag, n); n.remove(); alignSoon();
@@ -636,10 +638,14 @@ async function detectPage() {
   const t = (document.querySelector('article,main,[role=main]') || document.body).innerText || '';
   return send('detect', { text: t.slice(0, 3000), hint: document.documentElement.lang }).catch(() => 'en');
 }
+/* Tapped words stay: they are put back at the same place in the text after everything else is rebuilt.
+   Only tapping a highlighted word again (or switching reading mode off) removes it. */
 function rebuildAll() {
   closePop(); stopRead(); for (const a of ANNS) a.mo && a.mo.disconnect();
+  const kept = ANNS.filter(a => a.wrap.isConnected).map(a => { const [s, e] = annIdx(a); return { blk: a.blk, s, e, eng: a.eng, kind: a.kind, txt: a.txt, title: a.x.title, lang: a.lang } });
   undoAll(); ANNS = []; TRG.clear(); PBG.clear(); PERMQ.clear(); AIDB = new WeakSet(); capLast = ''; if (capEl) capEl.hidden = true;
   document.querySelectorAll('.ytp-caption-segment[data-pr-aid]').forEach(s => s.removeAttribute('data-pr-aid'));
+  for (const k of kept) if (k.blk.isConnected) annotate(k.blk, k.s, k.e, k);
   reobserve(); capUpdate();
 }
 
