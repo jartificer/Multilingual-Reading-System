@@ -1,6 +1,6 @@
 # Multilingual Reading System: privacy policy
 
-Last updated: 15 December 2026
+Last updated: 16 December 2026
 
 This policy covers the Multilingual Reading System add-on for Firefox and extension for Chrome and other Chromium
 browsers. It has no accounts, no analytics, no advertising and no servers of its own. The developer collects no data
@@ -8,10 +8,12 @@ about you.
 
 **What the extension can see.** The extension reads a web page only after you click its toolbar button in that tab,
 and only until the page reloads or closes. It does not see your other tabs, your browsing history or any page you have
-not activated it on.
+not activated it on. When you choose *Add to the reading list* (from a right-click menu or the reading-mode panel),
+it reads that page's article text once and keeps a copy for you.
 
-**What stays on your device.** Settings, saved words, your practice schedule, imported dictionaries and downloaded
-language models are stored in your browser, in the extension's own storage. They stay there until you remove the
+**What stays on your device.** Settings, saved words, your practice schedule, your reading list (saved articles and
+the books and documents you add, which are read in your browser and never uploaded), imported dictionaries and
+downloaded language models are stored in your browser, in the extension's own storage. They stay there until you remove the
 extension or delete them on its settings page. Backups are files you export and keep yourself.
 
 **When data leaves your device.** Only in these cases, and only to the service named:

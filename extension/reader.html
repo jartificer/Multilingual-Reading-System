@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Reading list – Multilingual Reading System</title>
+    <link rel="stylesheet" href="reader.css" />
+    <link rel="stylesheet" href="overlay.css" />
+  </head>
+  <body>
+    <nav id="top" translate="no">
+      <button id="back" title="Back to the reading list">← List</button>
+      <select id="toc" title="Chapters" hidden></select>
+      <span id="pct"></span>
+      <span class="gap"></span>
+      <button id="fm" title="Smaller text" aria-label="Smaller text">A−</button><button id="fp" title="Larger text" aria-label="Larger text">A+</button>
+      <button id="rm" title="Tap words to translate them">Reading mode</button>
+    </nav>
+    <main>
+      <header id="hd">
+        <h1 id="ttl"></h1>
+        <p id="by" translate="no"></p>
+      </header>
+      <article id="txt"></article>
+      <nav id="pager" translate="no">
+        <button id="prev">← Previous</button><span id="where"></span><button id="next">Next →</button>
+      </nav>
+    </main>
+    <script src="library.js"></script>
+    <script src="reader.js"></script>
+  </body>
+</html>

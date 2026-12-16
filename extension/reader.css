@@ -1,0 +1,151 @@
+:root {
+  --bg: #fbfaf7;
+  --fg: #1b2629;
+  --mut: #66767a;
+  --ac: #0e6a6e;
+  --pn: #fff;
+  --bd: #d3dcdb;
+  --fs: 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101719;
+    --fg: #e3eaea;
+    --mut: #8a9b9e;
+    --ac: #59c3c3;
+    --pn: #192326;
+    --bd: #2c3b3e;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+#top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--pn);
+  border-bottom: 1px solid var(--bd);
+}
+#top .gap {
+  flex: 1;
+}
+#toc {
+  max-width: min(46vw, 360px);
+}
+#pct {
+  color: var(--mut);
+  font-size: 13px;
+}
+button,
+select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+button[aria-pressed='true'] {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: var(--bg);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
+}
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 18px 120px;
+}
+#hd h1 {
+  font: 600 calc(var(--fs) * 1.45) / 1.3 Charter, Georgia, 'Noto Serif', serif;
+  margin: 10px 0 4px;
+}
+#by {
+  color: var(--mut);
+  font-size: 14px;
+  margin: 0 0 20px;
+}
+#by a {
+  color: var(--ac);
+}
+#txt {
+  font: var(--fs) / 1.75 Charter, Georgia, 'Noto Serif', 'Noto Serif CJK JP', serif;
+  overflow-wrap: break-word;
+}
+#txt p {
+  margin: 0 0 0.9em;
+}
+#txt h2 {
+  font-size: 1.3em;
+  line-height: 1.35;
+  margin: 1.4em 0 0.6em;
+}
+#txt h3 {
+  font-size: 1.1em;
+  line-height: 1.4;
+  margin: 1.2em 0 0.5em;
+}
+#txt .li {
+  margin: 0 0 0.4em;
+  padding-left: 1.2em;
+  position: relative;
+}
+#txt .li::before {
+  content: '•';
+  position: absolute;
+  left: 0.2em;
+  color: var(--mut);
+}
+#txt blockquote {
+  margin: 0 0 0.9em;
+  padding-left: 1em;
+  border-left: 3px solid var(--bd);
+}
+#txt .mono {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8em;
+  white-space: pre-wrap;
+}
+#pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 30px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bd);
+}
+#where {
+  color: var(--mut);
+  font-size: 13px;
+  text-align: center;
+}
+.empty {
+  color: var(--mut);
+  text-align: center;
+  margin-top: 60px;
+}

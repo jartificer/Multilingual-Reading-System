@@ -43,12 +43,14 @@ def main() -> None:
     for name in CHROME_FILES:
         copy(HERE / name, OUT / name)
 
-    # the settings / practice page needs compat.js before its own script
-    page = OUT / "app.html"
-    html = page.read_text(encoding="utf-8")
-    tag = '<script src="app.js"></script>'
-    assert html.count(tag) == 1, "app.html: script tag not found"
-    page.write_text(html.replace(tag, '<script src="compat.js"></script>\n    ' + tag), encoding="utf-8")
+    # the extension's own pages need compat.js before their own scripts
+    for name in ("app.html", "reader.html"):
+        page = OUT / name
+        html = page.read_text(encoding="utf-8")
+        tag = "<script src="
+        assert tag in html, f"{name}: no script tag found"
+        i = html.index(tag)
+        page.write_text(html[:i] + '<script src="compat.js"></script>\n    ' + html[i:], encoding="utf-8")
 
     version = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["version"]
     zpath = DIST / f"multilingual-reading-system-{version}.zip"

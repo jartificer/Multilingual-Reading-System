@@ -25,6 +25,10 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
   On Linux, Firefox uses the voices installed through Speech Dispatcher (espeak-ng, RHVoice, Piper…). Chromium,
   Chrome and Brave use them only when started with `--enable-speech-dispatcher` (for example in
   `~/.config/chromium-flags.conf` or `~/.config/brave-flags.conf`); otherwise choose Google's online voice.
+- **Reading list:** save web articles to read later, and add your own books and documents (EPUB, PDF, Word .docx,
+  OpenDocument .odt, FB2, RTF, Kindle MOBI/AZW3 without DRM, HTML, Markdown, plain text). They open in a clean reader
+  with chapters, which remembers where you stopped, and reading mode works there as on any page. Files are read in the
+  browser and stay there.
 - **Offline dictionaries:** import your own (StarDict, DSL, TSV/CSV, JSON).
 - **Flashcards:** every word you look up is saved for spaced-repetition practice, with Anki export and backups that
   move between the Firefox and Chrome versions.
@@ -41,6 +45,9 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
    read-aloud and voice.
 3. For flashcards, saved words, dictionaries and backup, right-click the toolbar button and choose
    *Practice flashcards* or *Settings and dictionaries* (also the extension's Options page).
+4. To keep an article for later, right-click the toolbar button (or the page) and choose *Add this page to the reading
+   list*, or press *Save to reading list* under 文A in reading mode (this also works on Android). Select text first to
+   keep only that part. Books and documents: *Reading list* → *Add files…* (or drop files on it).
 
 **Translation engines.** *On device* (the default) uses Firefox Translations' Bergamot engine, bundled with the
 extension. The first time you use a language pair it downloads that pair's model from Mozilla (about 20-40 MB), checks
@@ -58,7 +65,7 @@ until that page reloads.
 | `activeTab` | both | Turns reading mode on in the tab where you click the toolbar button, and only there. |
 | `scripting` | Chrome | Injects the reading-mode script into that tab when you click the button (together with `activeTab`). |
 | `storage`, `unlimitedStorage` | both | Keeps settings, saved words, the practice schedule, imported dictionaries and downloaded language models (20-40 MB per language pair) on your device. |
-| `contextMenus` | both | Adds *Practice flashcards* and *Settings and dictionaries* to the toolbar button's right-click menu. |
+| `contextMenus` | both | Adds *Add this page to the reading list*, *Reading list*, *Practice flashcards* and *Settings and dictionaries* to the toolbar button's right-click menu, and *Add to the reading list* to the page's. Choosing *Add* gives the extension access to that tab once (activeTab), to read the article. |
 | `offscreen` | Chrome | Runs the translation engine in a hidden page, because a Chrome service worker can't start Web Workers. |
 | `firefox.settings.services.mozilla.com`, `firefox-settings-attachments.cdn.mozilla.net` | Firefox | Download Mozilla's language models. |
 | `storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*` | Chrome, optional | Mozilla's public model storage. Asked for once on the settings page, used only to download language models. |
@@ -112,6 +119,11 @@ Developer notes: [`extension/README.md`](extension/README.md) and [`chrome/READM
 - `extension/lib/kuromoji/`: kuromoji 0.1.2 (Apache-2.0), Japanese readings
 - `extension/lib/pinyin-pro.js`: pinyin-pro 3.19.6 (MIT)
 - `extension/lib/fzstd.js`: fzstd 0.1.1 (MIT)
+- `extension/lib/readability/Readability.js`: Mozilla Readability 0.6.0 (Apache-2.0), npm `@mozilla/readability`,
+  SHA-256 `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Finds the article text on a page.
+- `extension/lib/pdfjs/`: Mozilla pdf.js 5.7.284 (Apache-2.0), npm `pdfjs-dist`, `legacy/build/pdf.min.mjs`
+  (SHA-256 `93a1c3b8106822070313c9a001623d086be33bc1f7743081eef27353f7266959`), `legacy/build/pdf.worker.min.mjs`
+  (`cd10f3bdfa9bb5eb7632776675385f5948f4b09afe6b8b563b6199aa99d5da52`) and `cmaps/`. Reads the text of PDF files.
 
 The language models are not in this repository; the extension downloads them from Mozilla on first use of each language
 pair.
