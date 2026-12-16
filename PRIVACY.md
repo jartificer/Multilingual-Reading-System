@@ -25,7 +25,7 @@ extension or delete them on its settings page. Backups are files you export and 
   that too. The requests ask for model files and contain none of your text. Translation then happens on your device.
 - Google or MyMemory translation, if you choose one as the engine: the words or sentences you translate are sent to
   Google (translate.googleapis.com) or MyMemory (api.mymemory.translated.net). With translation mode on, that means
-  the text of each paragraph as it comes into view, and on YouTube or Netflix each subtitle line as it appears, not
+  the text of each paragraph as it comes into view (also in articles and books from your reading list), and on YouTube or Netflix each subtitle line as it appears, not
   only the words you tap. Their own privacy policies apply.
 - Google online voice, if you choose "Online voice (Google)": the text read aloud is sent to Google
   (translate.google.com).
