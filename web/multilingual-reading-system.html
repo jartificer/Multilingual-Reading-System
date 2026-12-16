@@ -91,11 +91,15 @@ $('#tm').checked=S.tm;$('#tm').onchange=e=>{S.tm=e.target.checked;save();retrans
 /* ---------- language helpers ---------- */
 const detect=t=>/[\u3040-\u30ff]/.test(t)?'ja':/[\uac00-\ud7af]/.test(t)?'ko':/[\u4e00-\u9fff]/.test(t)?'zh':/[\u0400-\u04ff]/.test(t)?'ru':/[\u0600-\u06ff]/.test(t)?'ar':/[\u0370-\u03ff]/.test(t)?'el':/[\u0e00-\u0e7f]/.test(t)?'th':/[\u0900-\u097f]/.test(t)?'hi':'en';
 const curLang=()=>S.sl!='auto'?S.sl:cur?.lang||'en',isNL=s=>/[^\x00-\u024f\u2000-\u206f]/.test(s)&&/\p{L}/u.test(s),L=c=>c=='zh'?'zh-CN':c;
-const KM={};'あa いi うu えe おo かka きki くku けke こko さsa しshi すsu せse そso たta ちchi つtsu てte とto なna にni ぬnu ねne のno はha ひhi ふfu へhe ほho まma みmi むmu めme もmo やya ゆyu よyo らra りri るru れre ろro わwa をo んn がga ぎgi ぐgu げge ごgo ざza じji ずzu ぜze ぞzo だda ぢji づzu でde どdo ばba びbi ぶbu べbe ぼbo ぱpa ぴpi ぷpu ぺpe ぽpo ぁa ぃi ぅu ぇe ぉo'.split(' ').forEach(x=>KM[x[0]]=x.slice(1));
+const KM={};'あa いi うu えe おo かka きki くku けke こko さsa しshi すsu せse そso たta ちchi つtsu てte とto なna にni ぬnu ねne のno はha ひhi ふfu へhe ほho まma みmi むmu めme もmo やya ゆyu よyo らra りri るru れre ろro わwa をo んn がga ぎgi ぐgu げge ごgo ざza じji ずzu ぜze ぞzo だda ぢji づzu でde どdo ばba びbi ぶbu べbe ぼbo ぱpa ぴpi ぷpu ぺpe ぽpo ぁa ぃi ぅu ぇe ぉo ゔvu ゎwa ゐi ゑe ゕka ゖke'.split(' ').forEach(x=>KM[x[0]]=x.slice(1));
 const hira=s=>s.replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
-function romaji(k){k=hira(k);let o='',g=0;for(let i=0;i<k.length;i++){const c=k[i];if(c=='っ'){g=1;continue}if(c=='ー'){o+=o.slice(-1);continue}let r=KM[c];if(r==null){o+=c;continue}
+function romaji(k){k=hira(k);let o='',g=0,n=0;for(let i=0;i<k.length;i++){const c=k[i];if(c=='っ'){g=1;continue}if(c=='ー'){o+=o.slice(-1);continue}let r=KM[c];if(r==null){o+=c;n=0;continue}
  if('ゃゅょ'.includes(k[i+1])){const v={ゃ:'a',ゅ:'u',ょ:'o'}[k[++i]];r=/^(sh|ch|j)i$/.test(r)?r.slice(0,-1)+v:r.slice(0,-1)+'y'+v}
+ else if('ぁぃぅぇぉ'.includes(k[i+1])&&(r.length>1||'いう'.includes(c))&&!r.endsWith(KM[k[i+1]])){const v=KM[k[++i]];r=c=='う'?'w'+v:/^(sh|ch|j)i$/.test(r)?r.slice(0,-1)+v:/i$/.test(r)?r.slice(0,-1)+'y'+v:/^[kg]u$/.test(r)?r[0]+'w'+v:r.slice(0,-1)+v}
+ if(n&&/^[aiueoy]/.test(r))o+="'";n=c=='ん';
  if(g){r=(r[0]=='c'?'t':r[0])+r;g=0}o+=r}return o}
+/* a word's reading for the reading aid: particles は/へ are read wa/e, and words missing from the dictionary (new loanwords, names, slang) are read as written when they are all kana */
+const jaR=k=>k.pos=='助詞'&&(k.surface_form=='は'||k.surface_form=='へ')?(k.surface_form=='は'?'わ':'え'):k.reading&&k.reading!='*'?hira(k.reading):/^[\u3041-\u3096\u30a1-\u30f6\u30fc]+$/.test(k.surface_form)?hira(k.surface_form):'';
 const romKo=s=>[...s].map(c=>{const n=c.charCodeAt(0)-44032;if(n<0||n>11171)return c;return['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'][n/588|0]+['a','ae','ya','yae','eo','e','yeo','ye','o','wa','wae','oe','yo','u','wo','we','wi','yu','eu','ui','i'][n%588/28|0]+['','k','kk','ks','n','nj','nh','t','l','lg','lm','lb','ls','lt','lp','lh','m','p','ps','t','t','ng','t','t','k','t','p','h'][n%28]}).join('');
 const RU={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'yo',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'shch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya',і:'i',ї:'yi',є:'ye'};
 const romRu=s=>[...s.toLowerCase()].map(c=>RU[c]??c).join('');
@@ -103,7 +107,7 @@ const SRI={'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js':'sha3
 const LS=new Map(),ld=u=>LS.get(u)||(LS.set(u,new Promise((ok,no)=>{const s=E('script');if(SRI[u]){s.integrity=SRI[u];s.crossOrigin='anonymous'}s.src=u;s.onload=ok;s.onerror=no;document.head.append(s)})),LS.get(u));
 async function ensure(l){if(l=='ja'&&!KT){await ld('https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.js');KT=await new Promise((ok,no)=>kuromoji.builder({dicPath:'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/'}).build((e,t)=>e?no(e):ok(t)))}
  if(l=='zh'&&!PY){await ld('https://cdn.jsdelivr.net/npm/pinyin-pro@3.19.6/dist/index.js');PY=pinyinPro}}
-function toks(t,l){if(l=='ja'&&KT)return KT.tokenize(t).map(k=>({s:k.surface_form,r:k.reading&&k.reading!='*'?hira(k.reading):'',b:k.basic_form!='*'?k.basic_form:''}));
+function toks(t,l){if(l=='ja'&&KT)return KT.tokenize(t).map(k=>({s:k.surface_form,r:jaR(k),b:k.basic_form!='*'?k.basic_form:''}));
  try{return[...new Intl.Segmenter(l,{granularity:'word'}).segment(t)].map(x=>({s:x.segment}))}catch{return t.split(/(\s+)/).map(s=>({s}))}}
 function rdg(k,l){const m=S.rd;if(m=='off')return'';
  if(l=='ja')return k.r&&(m=='rom'?romaji(k.r):/[\u4e00-\u9fff]/.test(k.s)?k.r:'');
