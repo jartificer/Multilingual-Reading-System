@@ -16,7 +16,7 @@ working on the code.
 | `app.html`, `app.js`, `app.css` | Reading list, practice and settings page (also the options page): reading list, flashcards, saved words, settings, dictionaries, backup |
 | `library.js` | The reading list's storage (IndexedDB `pr-lib`): shared by the pages and the background |
 | `blocks.js` | Turns HTML into the plain text blocks the reading list keeps (no markup, links or images) |
-| `grab.js` | *Add to the reading list*: injected into the tab (after `lib/readability/Readability.js` and `blocks.js`) to read the article or the selection |
+| `grab.js` | *Add this page to the reading list* / *Save to reading list*: injected into the tab (after `lib/readability/Readability.js` and `blocks.js`) to read the article or the selection |
 | `grab-img.js` | With *Import images* on: injected after `grab.js` to download the article's images (same site or CORS-allowed only) |
 | `importers.js` | Reads local files: EPUB, PDF (`lib/pdfjs/`), DOCX, ODT, FB2, RTF, MOBI/AZW3, HTML, Markdown, text |
 | `reader.html`, `reader.js`, `reader.css` | The reader for reading-list items: one chapter at a time, remembers the position, runs `overlay.js` for reading mode |
