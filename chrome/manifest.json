@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Multilingual Reading System",
-  "version": "2.4.3",
+  "version": "2.4.4",
   "description": "Read any page, YouTube or Netflix in another language: tap words for translations (on device), dictionaries, flashcards.",
   "minimum_chrome_version": "116",
   "icons": {

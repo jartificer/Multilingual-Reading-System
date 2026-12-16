@@ -208,10 +208,24 @@ function askPerm(note) {
   ok.onclick = open; no.onclick = () => card.remove(); row.append(ok, no);
   ui.append(card); ok.focus({ preventScroll: true });
 }
+/* While an on-device translation is slow, ask the background whether it is waiting for a model download.
+   Only then say so: starting the engine from models already on the device (after the browser was restarted,
+   a few seconds on a phone) is not a download, and the '…' on the word shows that it is working. */
+function dlHint(p) {
+  if (slowHint) return;
+  let done = false, t = 0; p.finally(() => { done = true; clearTimeout(t) }).catch(() => {});
+  const check = async () => {
+    if (done || slowHint) return;
+    const s = await send('engState').catch(() => null); if (done || slowHint) return;
+    if (s && s.dl) { slowHint = 1; toast('Downloading Firefox’s language model for this language pair (once, about 20–40 MB). After that it works offline.', 9000) }
+    else t = setTimeout(check, 1500);
+  };
+  t = setTimeout(check, 1500);
+}
 /* translation through the background (on-device engine, or an online one) */
 function translateText(eng, q, quiet) {
   const p = send('tr', { eng: engFor(eng), q, sl: LANG, tl: S.tl });
-  if (engFor(eng) === 'firefox' && !slowHint) { const t = setTimeout(() => { if (!slowHint) { slowHint = 1; toast('Preparing on-device translation. The first time for each language pair this downloads Firefox’s language model (about 20–40 MB), then it works offline.', 9000) } }, 2500); p.finally(() => clearTimeout(t)).catch(() => {}) }
+  if (engFor(eng) === 'firefox') dlHint(p);
   return p.then(r => { if (r && r.why === 'perm') { if (!quiet) askPerm(r.note); return r }
     if (r && r.note && !noteShown.has(r.note)) { noteShown.add(r.note); toast(r.note + (r.via === 'none' ? ' Tap a translation to choose an online engine instead.' : '')) } return r });
 }
@@ -792,6 +806,7 @@ async function enable() {
   if ('speechSynthesis' in window) speechSynthesis.getVoices();   // starts loading the voice list
   LANG = await detectPage();
   if (!ON) return;
+  if (engFor(S.eng) === 'firefox') send('warm', { sl: LANG, tl: S.tl }).catch(() => {});   // start the on-device engine before the first tap
   io = new IntersectionObserver(onIO, { rootMargin: '300px 0px' });
   scan(document.body);
   mo = new MutationObserver(onMO); mo.observe(document.body, { childList: true, subtree: true });
