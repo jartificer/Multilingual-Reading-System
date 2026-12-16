@@ -646,7 +646,8 @@ function buildSheet() {
     const add = E('button', null, 'Save to reading list');
     add.onclick = () => {
       add.disabled = true; sheet.hidden = true;
-      send('savePage').then(r => toast((r && r.part ? 'The selected text was' : '“' + ((r && r.title) || 'This page') + '” was') + (r && r.replaced ? ' updated in' : ' added to') + ' your reading list.', 5000, ['Open list', () => send('openApp', { view: 'list' })]),
+      const pics = r => !r || !r.imgs || !r.imgs.found ? '' : r.imgs.kept === r.imgs.found ? ` (with ${r.imgs.kept} image${r.imgs.kept === 1 ? '' : 's'})` : ` (${r.imgs.kept} of ${r.imgs.found} images; the others are small icons or the site doesn't allow copying them)`;
+      send('savePage').then(r => toast((r && r.part ? 'The selected text was' : '“' + ((r && r.title) || 'This page') + '” was') + (r && r.replaced ? ' updated in' : ' added to') + ' your reading list' + pics(r) + '.', 6000, ['Open list', () => send('openApp', { view: 'list' })]),
         e => toast('Could not save this page: ' + ((e && e.message) || e), 6000)).finally(() => { add.disabled = false });
     };
     row.append(add);

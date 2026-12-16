@@ -50,7 +50,17 @@ function sections(d) {
 }
 const secOf = i => Math.max(0, SECS.findIndex(x => i >= x.s && i < x.e));
 
+/* images are kept in the item itself (Blobs), shown through blob: addresses made on demand */
+const URLS = new Map();
+const imgURL = n => { if (!URLS.has(n)) URLS.set(n, D.imgs && D.imgs[n] ? URL.createObjectURL(D.imgs[n]) : ''); return URLS.get(n) };
 function blockEl(b, i) {
+  if (b.k === 'img') {
+    const f = E('figure', 'pic'), im = E('img');
+    im.src = imgURL(b.i); im.alt = b.t || ''; im.loading = 'lazy'; im.decoding = 'async';
+    f.append(im);   // the alt text stays on the image (a caption, if the source has one, is the next block)
+    f.dataset.i = i;
+    return f;
+  }
   const el = b.h ? E(b.h === 3 ? 'h3' : 'h2') : b.k === 'q' ? E('blockquote') : E('p', b.k === 'li' ? 'li' : b.k === 'pre' ? 'mono' : '');
   el.dataset.i = i;
   b.t.split('\n').forEach((line, k) => { if (k) el.append(E('br')); el.append(line) });

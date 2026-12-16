@@ -879,7 +879,7 @@ async function showList() {
     a.href = 'reader.html?id=' + encodeURIComponent(d.id);
     const src = d.url ? (() => { try { return new URL(d.url).hostname.replace(/^www\./, '') } catch { return '' } })() : d.file;
     const pct = d.n > 1 && d.pos ? Math.round((d.pos / (d.n - 1)) * 100) : 0;
-    info.textContent = [FMT[d.fmt] || '', src, d.lang ? lname(d.lang).split(' – ')[0] : '', Math.max(1, Math.round(d.chars / 1500)) + ' min' + (d.chars > 90000 ? ' (' + Math.round(d.chars / 90000) + ' h)' : ''), pct ? pct + '% read' : '']
+    info.textContent = [FMT[d.fmt] || '', src, d.lang ? lname(d.lang).split(' – ')[0] : '', Math.max(1, Math.round(d.chars / 1500)) + ' min' + (d.chars > 90000 ? ' (' + Math.round(d.chars / 90000) + ' h)' : ''), d.imgN ? d.imgN + (d.imgN == 1 ? ' image' : ' images') : '', pct ? pct + '% read' : '']
       .filter(Boolean).join(' · ');
     const x = E('button', '', '×');
     x.title = 'Remove from the reading list';
@@ -900,6 +900,9 @@ async function showList() {
   for (const d of LIST.filter(d => !d.lang).slice(0, 5))
     MRSLib.get(d.id).then(full => full && detectDoc(full)).then(l => { if (l) { d.lang = l; return MRSLib.update(d.id, { lang: l }).then(() => !$('#v-list').hidden && showList()) } }).catch(() => {});
 }
+/* "Import images": off unless switched on; kept in storage.local so the background sees it when saving pages */
+X.storage.local.get('limg').then(o => { $('#limg').checked = !!(o && o.limg === true) }, () => {});
+$('#limg').onchange = e => X.storage.local.set({ limg: e.target.checked });
 $('#ll').onchange = e => { S.ll = e.target.value; save(); showList() };
 $('#lf').accept = MRSImport.ACCEPT;
 $('#lb').onclick = () => $('#lf').click();
@@ -910,7 +913,7 @@ async function importFiles(files) {
   for (const f of files) {
     lp.textContent = 'Reading ' + f.name + '…';
     try {
-      const r = await MRSImport.readFile(f);
+      const r = await MRSImport.readFile(f, { images: $('#limg').checked });
       const d = MRSLib.clean(Object.assign(r, { id: null, pos: 0, added: 0, opened: 0 }));
       if (!d) throw Error('no readable text found');
       d.lang = await detectDoc(d);
@@ -948,7 +951,7 @@ $('#kx').onclick = async () => {
   loadWords();
   const out = { app: globalThis.__mrsApp || 'polyglot-reader', v: 1, at: Date.now(), words: WORDS, lib: [] };
   try {
-    for (const m of await MRSLib.list()) { const d = await MRSLib.get(m.id); if (d) out.lib.push(d) }
+    for (const m of await MRSLib.list()) { const d = await MRSLib.get(m.id); if (d) out.lib.push(await MRSLib.toBackup(d)) }
   } catch {}
   const a = E('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
@@ -1016,7 +1019,7 @@ $('#ki').onchange = async e => {
     const have = await MRSLib.list().catch(() => []);
     for (const x of Array.isArray(o.lib) ? o.lib : []) {
       if (x && x.type == 'v') continue;   // YouTube items from versions before 2.4.0
-      const d = MRSLib.clean({ ...x, id: null, fmt: x && x.fmt ? x.fmt : x && x.url ? 'web' : 'text' });
+      const d = x && typeof x == 'object' ? MRSLib.clean({ ...(await MRSLib.fromBackup(x)), id: null, fmt: x.fmt ? x.fmt : x.url ? 'web' : 'text' }) : null;
       if (!d) { badL++; continue }
       if (!have.some(m => (d.url && m.url == d.url) || (d.file && m.file == d.file && m.chars == d.chars))) nl++;
       await MRSLib.add(d);

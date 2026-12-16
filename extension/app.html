@@ -30,10 +30,13 @@
         <div class="row">
           <button id="lb" class="p">Add files…</button><input type="file" id="lf" multiple hidden />
           <label>Language <select id="ll"></select></label>
+          <label title="Pictures from books, documents and saved articles are kept with them (uses more storage)"><input type="checkbox" id="limg" /> Import images</label>
         </div>
         <p class="mut small">
           Books and documents: EPUB, PDF, Word (.docx), OpenDocument (.odt), FB2, RTF, Kindle MOBI/AZW3 without DRM, HTML,
-          Markdown and plain text. You can also drop files here. They are read in this browser and kept only here.<br />
+          Markdown and plain text. You can also drop files here. They are read in this browser and kept only here.
+          With <i>Import images</i> on, their pictures are kept too (not from PDF yet), and so are the pictures of web
+          articles you save, when the site allows copying them. Saved items never load anything from the web later.<br />
           Web articles: on the article, right-click the toolbar button and choose <i>Add this page to the reading list</i>
           (or right-click the page), or press <i>Save to reading list</i> under 文A in reading mode. Select text first to
           save only that part.
@@ -150,8 +153,8 @@
       <section id="v-backup" hidden>
         <h2>Export / import progress</h2>
         <p>
-          One file with your saved words, review schedule and reading list (with the text of each article and book, and
-          where you are in it). Import it on another device to merge. Dictionaries are not included; import them again
+          One file with your saved words, review schedule and reading list (with the text and images of each article and
+          book, and where you are in it). Import it on another device to merge. Dictionaries are not included; import them again
           there.
         </p>
         <p class="row">
