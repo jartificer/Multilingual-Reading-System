@@ -137,7 +137,7 @@ function fetchNewer(sel, older) {
   (async () => {
     const urls = IN_FIREFOX ? null : await bucketFiles(sel.files).catch(() => null);
     if (!IN_FIREFOX && !urls) throw Error('not in the model catalog');
-    for (const [t, r] of Object.entries(sel.files)) await getFile(r, urls && urls[t]);
+    for (const [t, r] of Object.entries(sel.files)) await getFile(r, urls && urls[t], true);
     dropOld(sel.files, older);
   })().catch(() => { UPD.set(k, Date.now()) });
 }
@@ -194,27 +194,33 @@ const isGzip = u => u[0] === 0x1f && u[1] === 0x8b;
 const gunzip = buf => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 
 const DL = new Map();
-function getFile(rec, bucketUrl) {
+/* files a translation is waiting to download (not read from the cache). The page shows "Downloading…" only while this is
+   not empty; starting the engine from cached files after the browser was restarted is not a download. */
+const NET = new Set();
+const engState = () => ({ dl: NET.size > 0 });
+function getFile(rec, bucketUrl, bg) {   // bg: a newer model fetched in the background, nothing waits for it
   const key = fkey(rec);
   if (!DL.has(key)) DL.set(key, (async () => {
     const cached = await fget(key).catch(() => null); if (cached) return cached;
-    let buf;
-    if (bucketUrl) {
-      const r = await bucketFetch(bucketUrl);
-      if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')');
-      buf = await r.arrayBuffer();
-      const u = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
-      if (isGzip(u)) buf = await gunzip(buf); else if (isZstd(u)) buf = await unzstd(buf);
-    } else {
-      const r = await fetch((await attachmentBase()) + rec.attachment.location, { credentials: 'omit' });
-      if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')' + (r.status === 406 && !IN_FIREFOX ? ': Mozilla’s server does not serve this browser' : ''));
-      buf = await r.arrayBuffer();
-      if (rec.attachment.hash && await sha256(buf) !== rec.attachment.hash) throw Error('downloaded file failed its integrity check');
-      if (isZstd(new Uint8Array(buf, 0, 4))) buf = await unzstd(buf);
-    }
-    if (rec.decompressedHash && await sha256(buf) !== rec.decompressedHash) throw Error('unpacked file failed its integrity check');
-    await fput(key, buf).catch(() => {});
-    return buf;
+    let buf; if (!bg) NET.add(key);
+    try {
+      if (bucketUrl) {
+        const r = await bucketFetch(bucketUrl);
+        if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')');
+        buf = await r.arrayBuffer();
+        const u = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+        if (isGzip(u)) buf = await gunzip(buf); else if (isZstd(u)) buf = await unzstd(buf);
+      } else {
+        const r = await fetch((await attachmentBase()) + rec.attachment.location, { credentials: 'omit' });
+        if (!r.ok) throw Error('download failed (HTTP ' + r.status + ')' + (r.status === 406 && !IN_FIREFOX ? ': Mozilla’s server does not serve this browser' : ''));
+        buf = await r.arrayBuffer();
+        if (rec.attachment.hash && await sha256(buf) !== rec.attachment.hash) throw Error('downloaded file failed its integrity check');
+        if (isZstd(new Uint8Array(buf, 0, 4))) buf = await unzstd(buf);
+      }
+      if (rec.decompressedHash && await sha256(buf) !== rec.decompressedHash) throw Error('unpacked file failed its integrity check');
+      await fput(key, buf).catch(() => {});
+      return buf;
+    } finally { NET.delete(key) }
   })().finally(() => DL.delete(key)));
   return DL.get(key);
 }
@@ -271,12 +277,29 @@ function pieces(q, lang) {
   return out;
 }
 const NOSPACE = new Set(['ja', 'zh', 'zh-TW', 'ko', 'th', 'lo', 'km', 'my']);
+/* the model(s) for s → t: direct, or through English */
+async function deviceSels(s, t) {
+  const direct = await pairFiles(s, t);
+  if (direct) return [direct];
+  if (s !== PIVOT && t !== PIVOT) { const a = await pairFiles(s, PIVOT), b = await pairFiles(PIVOT, t); if (a && b) return [a, b] }
+  return null;
+}
+/* Start the engine and load the models for s → t ahead of the first tap, when reading mode is switched on.
+   After the browser was restarted this takes a few seconds on a phone (engine start, models read from the cache).
+   Only models already on the device are loaded: nothing is downloaded and no permission is asked for here. */
+const WARM = new Map();
+function warmDevice(s, t) {
+  const k = s + '>' + t; if (s === t || WARM.has(k)) return;
+  WARM.set(k, (async () => {
+    const sels = await deviceSels(s, t); if (!sels) return;
+    for (const sel of sels) if (!await hasAll(sel.files)) return;
+    await ensureWasm();
+    for (const sel of sels) await ensurePair(sel);
+  })().catch(() => {}).finally(() => WARM.delete(k)));
+}
 async function onDevice(q, s, t) {
   if (s === t || !q.trim()) return q;
-  const direct = await pairFiles(s, t);
-  let sels;
-  if (direct) sels = [direct];
-  else if (s !== PIVOT && t !== PIVOT) { const a = await pairFiles(s, PIVOT), b = await pairFiles(PIVOT, t); if (a && b) sels = [a, b] }
+  const sels = await deviceSels(s, t);
   if (!sels) throw new NoModel('no on-device model for ' + s + ' → ' + t);
   const src = s === 'zh-TW' ? 'zh' : s, out = [];
   for (const piece of pieces(q, src)) {
