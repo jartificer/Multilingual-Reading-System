@@ -30,6 +30,7 @@ const charsetOf = buf => {
 };
 
 /* ---------- ZIP (EPUB, DOCX, ODT) ---------- */
+const MAX_PART = 256 * 2 ** 20;   // largest single file inside a ZIP that is unpacked (256 MB)
 async function unzip(buf) {
   const u = new Uint8Array(buf), v = new DataView(buf), files = new Map();
   let e = -1;
@@ -41,18 +42,31 @@ async function unzip(buf) {
     const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true),
       xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), lo = v.getUint32(p + 42, true), flags = v.getUint16(p + 8, true);
     const name = new TextDecoder(flags & 0x800 ? 'utf-8' : 'utf-8').decode(u.subarray(p + 46, p + 46 + nl));
-    files.set(name, { method, csize, lo, enc: flags & 1 });
+    files.set(name, { method, csize, usize: v.getUint32(p + 24, true), lo, enc: flags & 1 });
     p += 46 + nl + xl + cl;
   }
   const read = async name => {
-    const f = files.get(name) || files.get(decodeURIComponent(name));
+    let f = files.get(name);
+    if (!f) try { f = files.get(decodeURIComponent(name)) } catch (e) { /* not %-encoded */ }
     if (!f) return null;
     if (f.enc) throw Error('this file is encrypted');
     const start = f.lo + 30 + v.getUint16(f.lo + 26, true) + v.getUint16(f.lo + 28, true), data = u.subarray(start, start + f.csize);
     if (f.method === 0) return data;
     if (f.method !== 8) throw Error('unsupported compression in this file');
-    const s = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    return new Uint8Array(await new Response(s).arrayBuffer());
+    /* stop at the size the file claims (and at MAX_PART), so a "ZIP bomb" can't fill the memory */
+    const limit = Math.min(f.usize || MAX_PART, MAX_PART), parts = [];
+    let got = 0;
+    const rd = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      got += value.length;
+      if (got > limit) { rd.cancel().catch(() => {}); throw Error('a part of this file is too large or damaged') }
+      parts.push(value);
+    }
+    const out = new Uint8Array(got);
+    let o = 0; for (const x of parts) { out.set(x, o); o += x.length }
+    return out;
   };
   const text = async name => { const b = await read(name); return b && decode(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) };
   return { files, read, text };
@@ -102,6 +116,7 @@ async function epub(buf) {
   }
   const blocks = [], ch = [];
   for (const it of order) {
+    if (blocks.length >= 100000) break;   // the most the reading list keeps
     if (!/html|xml/.test(it.type) && !/\.x?html?$/i.test(it.href)) continue;
     const s = await z.text(it.href); if (!s) continue;
     const d = xml(s, 'application/xhtml+xml') || new DOMParser().parseFromString(s, 'text/html');
@@ -390,6 +405,7 @@ function mobi(buf) {
         let p = e + 12;
         for (let k = 0, n = v.getUint32(e + 8); k < n && p + 8 <= u.length; k++) {
           const t = v.getUint32(p), l = v.getUint32(p + 4), val = () => new TextDecoder(codec).decode(u.subarray(p + 8, p + l));
+          if (l < 8) break;   // damaged record: stop rather than loop
           if (t === 100 && !author) author = val(); else if (t === 503) title = val(); else if (t === 524) lang = val();
           p += l;
         }

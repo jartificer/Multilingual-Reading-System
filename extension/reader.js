@@ -126,7 +126,8 @@ X.runtime.onMessage.addListener(m => { if (m && m.type === 'readerToggle' && m.t
   if (D.author) by.append(D.author);
   if (D.url) {
     if (D.author) by.append(' · ');
-    const a = E('a', '', new URL(D.url).hostname.replace(/^www\./, ''));
+    let host = D.url; try { host = new URL(D.url).hostname.replace(/^www\./, '') } catch (e) { /* shown as it is */ }
+    const a = E('a', '', host);
     a.href = D.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
     by.append(a);
   } else if (D.file) { if (D.author) by.append(' · '); by.append(D.file) }
