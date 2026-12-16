@@ -138,14 +138,15 @@ for (const d of document.querySelectorAll('.stp'))
 
 /* ---------- reading aid (furigana, pinyin, romanisation) on flashcards ---------- */
 const KM = {};
-'あa いi うu えe おo かka きki くku けke こko さsa しshi すsu せse そso たta ちchi つtsu てte とto なna にni ぬnu ねne のno はha ひhi ふfu へhe ほho まma みmi むmu めme もmo やya ゆyu よyo らra りri るru れre ろro わwa をo んn がga ぎgi ぐgu げge ごgo ざza じji ずzu ぜze ぞzo だda ぢji づzu でde どdo ばba びbi ぶbu べbe ぼbo ぱpa ぴpi ぷpu ぺpe ぽpo ぁa ぃi ぅu ぇe ぉo'
+'あa いi うu えe おo かka きki くku けke こko さsa しshi すsu せse そso たta ちchi つtsu てte とto なna にni ぬnu ねne のno はha ひhi ふfu へhe ほho まma みmi むmu めme もmo やya ゆyu よyo らra りri るru れre ろro わwa をo んn がga ぎgi ぐgu げge ごgo ざza じji ずzu ぜze ぞzo だda ぢji づzu でde どdo ばba びbi ぶbu べbe ぼbo ぱpa ぴpi ぷpu ぺpe ぽpo ぁa ぃi ぅu ぇe ぉo ゔvu ゎwa ゐi ゑe ゕka ゖke'
   .split(' ')
   .forEach(x => (KM[x[0]] = x.slice(1)));
 const hira = s => s.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
 function romaji(k) {
   k = hira(k);
   let o = '',
-    g = 0;
+    g = 0,
+    n = 0;
   for (let i = 0; i < k.length; i++) {
     const c = k[i];
     if (c == 'っ') {
@@ -159,12 +160,28 @@ function romaji(k) {
     let r = KM[c];
     if (r == null) {
       o += c;
+      n = 0;
       continue;
     }
     if ('ゃゅょ'.includes(k[i + 1])) {
       const v = { ゃ: 'a', ゅ: 'u', ょ: 'o' }[k[++i]];
       r = /^(sh|ch|j)i$/.test(r) ? r.slice(0, -1) + v : r.slice(0, -1) + 'y' + v;
+    } else if ('ぁぃぅぇぉ'.includes(k[i + 1]) && (r.length > 1 || 'いう'.includes(c)) && !r.endsWith(KM[k[i + 1]])) {
+      /* small vowels in loanwords: ファ fa, ティ ti, ウィ wi, チェ che, イェ ye, クォ kwo */
+      const v = KM[k[++i]];
+      r =
+        c == 'う'
+          ? 'w' + v
+          : /^(sh|ch|j)i$/.test(r)
+            ? r.slice(0, -1) + v
+            : /i$/.test(r)
+              ? r.slice(0, -1) + 'y' + v
+              : /^[kg]u$/.test(r)
+                ? r[0] + 'w' + v
+                : r.slice(0, -1) + v;
     }
+    if (n && /^[aiueoy]/.test(r)) o += "'";
+    n = c == 'ん';
     if (g) {
       r = (r[0] == 'c' ? 't' : r[0]) + r;
       g = 0;
@@ -173,6 +190,18 @@ function romaji(k) {
   }
   return o;
 }
+/* a word's reading for the reading aid: particles は/へ are read wa/e, and words missing from the dictionary
+   (new loanwords, names, slang) are read as written when they are all kana */
+const jaR = k =>
+  k.pos == '助詞' && (k.surface_form == 'は' || k.surface_form == 'へ')
+    ? k.surface_form == 'は'
+      ? 'わ'
+      : 'え'
+    : k.reading && k.reading != '*'
+      ? hira(k.reading)
+      : /^[\u3041-\u3096\u30a1-\u30f6\u30fc]+$/.test(k.surface_form)
+        ? hira(k.surface_form)
+        : '';
 const romKo = s =>
   [...s]
     .map(c => {
@@ -305,7 +334,7 @@ async function ensure(l) {
 }
 function toks(t, l) {
   if (l == 'ja' && KT)
-    return KT.tokenize(t).map(k => ({ s: k.surface_form, r: k.reading && k.reading != '*' ? hira(k.reading) : '' }));
+    return KT.tokenize(t).map(k => ({ s: k.surface_form, r: jaR(k) }));
   try {
     return [...new Intl.Segmenter(l, { granularity: 'word' }).segment(t)].map(x => ({ s: x.segment }));
   } catch {
