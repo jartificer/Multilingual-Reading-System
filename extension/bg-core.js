@@ -148,6 +148,8 @@ async function handle(m) {
     case 'setSettings': return setS(m.patch);
     case 'detect': return detectLang(m.text, m.hint);
     case 'tr': return translate(String(m.eng || ''), m.q, String(m.sl || 'auto'), String(m.tl || 'en'));
+    case 'engState': return engState();
+    case 'warm': { const sl = String(m.sl || ''), tl = String(m.tl || 'en'); if (OKL.has(sl) && OKL.has(tl)) warmDevice(sl, tl); return true }
     case 'aid': return aid(m.lang, m.mode, m.texts);
     case 'dict': return dictLookup(m.q, m.b);
     case 'dictsChanged': DICTS = null; return true;
