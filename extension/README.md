@@ -17,6 +17,7 @@ working on the code.
 | `library.js` | The reading list's storage (IndexedDB `pr-lib`): shared by the pages and the background |
 | `blocks.js` | Turns HTML into the plain text blocks the reading list keeps (no markup, links or images) |
 | `grab.js` | *Add to the reading list*: injected into the tab (after `lib/readability/Readability.js` and `blocks.js`) to read the article or the selection |
+| `grab-img.js` | With *Import images* on: injected after `grab.js` to download the article's images (same site or CORS-allowed only) |
 | `importers.js` | Reads local files: EPUB, PDF (`lib/pdfjs/`), DOCX, ODT, FB2, RTF, MOBI/AZW3, HTML, Markdown, text |
 | `reader.html`, `reader.js`, `reader.css` | The reader for reading-list items: one chapter at a time, remembers the position, runs `overlay.js` for reading mode |
 
@@ -45,7 +46,7 @@ Long texts are translated in pieces of about 300 characters, and the engine rest
 ## Storage
 
 Settings and saved words: the background page's `localStorage` keys `pr_s` and `pr_w`; dictionaries: IndexedDB `pr`;
-language models: IndexedDB `pr-models`; reading list: IndexedDB `pr-lib` (`meta` for the list, `text` for the blocks;
+language models: IndexedDB `pr-models`; reading list: IndexedDB `pr-lib` (`meta` for the list, `text` for the blocks and images, kept as Blobs;
 the reading list of versions before 2.4.0, `pr_l` in localStorage, is copied there once). Progress
 backups are labelled `polyglot-reader` in Firefox and `multilingual-reading-system` in Chrome; both versions import
 either.

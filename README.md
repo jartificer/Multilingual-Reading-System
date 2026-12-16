@@ -28,7 +28,8 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
 - **Reading list:** save web articles to read later, and add your own books and documents (EPUB, PDF, Word .docx,
   OpenDocument .odt, FB2, RTF, Kindle MOBI/AZW3 without DRM, HTML, Markdown, plain text). They open in a clean reader
   with chapters, which remembers where you stopped, and reading mode works there as on any page. Files are read in the
-  browser and stay there.
+  browser and stay there. With *Import images* switched on (off by default), their pictures are kept too (not from
+  PDFs yet), and so are a saved article's, when the site allows copying them.
 - **Offline dictionaries:** import your own (StarDict, DSL, TSV/CSV, JSON).
 - **Flashcards:** every word you look up is saved for spaced-repetition practice, with Anki export and backups that
   move between the Firefox and Chrome versions.

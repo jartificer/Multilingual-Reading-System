@@ -32,12 +32,18 @@ async function saveTab(tab) {
   if (!tab || !/^https?:/.test(tab.url || 'https:')) throw Error('Only web pages can be added to the reading list.');
   for (const file of ['lib/readability/Readability.js', 'blocks.js']) await X.tabs.executeScript(tab.id, { file });
   const r = await X.tabs.executeScript(tab.id, { file: 'grab.js' });
-  const doc = MRSLib.clean(Object.assign({}, r && r[0], { fmt: 'web', id: null, pos: 0, added: 0, opened: 0, ch: null }));
+  const raw = Object.assign({}, r && r[0], { fmt: 'web', id: null, pos: 0, added: 0, opened: 0, ch: null });
+  let pics = null;
+  if (Array.isArray(raw.blocks) && (await X.storage.local.get('limg')).limg === true) {   // "Import images" (off unless switched on)
+    const m = await X.tabs.executeScript(tab.id, { file: 'grab-img.js' }).catch(() => null), got = (m && m[0]) || {};
+    pics = await MRSLib.attachImages(raw, src => (typeof got[src] === 'string' ? MRSLib.dataBytes(got[src]) : null));
+  } else if (Array.isArray(raw.blocks)) await MRSLib.dropImages(raw);
+  const doc = MRSLib.clean(raw);
   if (!doc) throw Error('No readable text found on this page.');
   if (!doc.lang && typeof detectLang === 'function') doc.lang = await detectLang(doc.blocks.slice(0, 30).map(b => b.t).join(' ').slice(0, 3000), '').catch(() => '');
   const { replaced } = await MRSLib.add(doc);
   flash(tab.id, '✓');
-  return { title: doc.title, replaced, part: !!(r && r[0] && r[0].part) };
+  return { title: doc.title, replaced, part: !!(r && r[0] && r[0].part), imgs: pics && { found: pics.found, kept: doc.imgN } };
 }
 function flash(tabId, text) {
   try { X.browserAction.setBadgeText({ tabId, text }); X.browserAction.setBadgeBackgroundColor({ tabId, color: text === '✓' ? '#0e6a6e' : '#b4470d' }) } catch (e) {}

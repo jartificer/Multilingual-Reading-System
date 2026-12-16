@@ -5,6 +5,9 @@
 (() => {
 'use strict';
 const B = (...a) => globalThis.__mrsBlocks(...a);
+let IMG = false;   // "Import images" for the file being read
+const hrefOf = el => { for (const a of el.attributes) if (a.localName === 'href' || a.localName === 'src') return a.value; return '' };
+const dataImg = h => (/^data:image\//i.test(h) ? h : null);
 const X = globalThis.__mrsX || globalThis.browser || globalThis.chrome;
 
 /* ---------- text decoding ---------- */
@@ -121,13 +124,13 @@ async function epub(buf) {
     const s = await z.text(it.href); if (!s) continue;
     const d = xml(s, 'application/xhtml+xml') || new DOMParser().parseFromString(s, 'text/html');
     const body = first(d, 'body'); if (!body) continue;
-    const bl = B(body, { notes: false });
+    const bl = B(body, { notes: false, img: IMG ? el => { const h = (el.getAttribute('src') || hrefOf(el) || '').trim(); return dataImg(h) || (h && !/^[a-z][\w+.-]*:/i.test(h) ? resolve(it.href, h) : null) } : null });
     if (!bl.length) continue;
     const name = names.get(it.href) || (bl.find(b => b.h) || {}).t;
     if (name || !ch.length) ch.push({ t: (name || 'Start').slice(0, 200), i: blocks.length });
     for (const b of bl) blocks.push(b);
   }
-  return { title: meta('title'), author: meta('creator'), lang: meta('language'), blocks, ch, fmt: 'epub' };
+  return { title: meta('title'), author: meta('creator'), lang: meta('language'), blocks, ch, fmt: 'epub', load: src => (src.startsWith('data:') ? MRSLib.dataBytes(src) : z.read(src)) };
 }
 
 /* ---------- DOCX (Word) ---------- */
@@ -143,11 +146,14 @@ async function docx(buf) {
     const ol = first(s, 'outlineLvl'), m = /^heading (\d)$/.exec(nm);
     if (nm === 'title') lvl.set(id, 1); else if (m) lvl.set(id, +m[1]); else if (ol) lvl.set(id, +ol.getAttribute('w:val') + 1);
   }
-  const blocks = [];
+  const blocks = [], rels = new Map();
+  const rx = IMG && xml(await z.text('word/_rels/document.xml.rels') || '<x/>');
+  if (rx) for (const r of byName(rx, 'Relationship')) if (r.getAttribute('TargetMode') !== 'External' && /image/.test(r.getAttribute('Type') || '')) rels.set(r.getAttribute('Id'), resolve('word/', r.getAttribute('Target') || ''));
   const lang = (st && (first(st, 'lang') || { getAttribute: () => '' }).getAttribute('w:val')) || '';
   for (const p of byName(d, 'p')) {
     if (p.parentNode && p.parentNode.localName === 'txbxContent') continue;
-    let t = '';
+    let t = '', alt = '';
+    const pics = [];
     const walk = n => {
       for (let c = n.firstChild; c; c = c.nextSibling) {
         if (c.nodeType !== 1) continue;
@@ -156,20 +162,24 @@ async function docx(buf) {
         else if (l === 'tab') t += ' ';
         else if (l === 'br' || l === 'cr') t += '\n';
         else if (l === 'noBreakHyphen') t += '‑';
+        else if (l === 'docPr' && IMG) alt = c.getAttribute('descr') || c.getAttribute('title') || '';   // comes before the picture itself
+        else if (l === 'blip' && IMG) { const id = c.getAttribute('r:embed'); if (rels.has(id)) pics.push({ k: 'img', src: rels.get(id), t: alt }); alt = '' }
         else if (l === 'pPr' || l === 'rPr' || l === 'instrText' || l === 'delText' || l === 'footnoteReference' || l === 'endnoteReference' || l === 'p') continue;
         else walk(c);
       }
     };
     walk(p);
-    t = t.trim(); if (!t) continue;
+    t = t.trim();
+    if (!t) { for (const x of pics) blocks.push(x); continue }
     const ps = first(p, 'pStyle'), sid = ps ? ps.getAttribute('w:val') : '', ol = first(p, 'outlineLvl');
     const h = lvl.get(sid) || (ol ? +ol.getAttribute('w:val') + 1 : 0);
     const b = { t };
     if (h && h <= 6 && t.length < 300) b.h = Math.min(3, h); else if (first(p, 'numPr')) b.k = 'li';
     blocks.push(b);
+    for (const x of pics) blocks.push(x);
   }
   const cm = n => { const e = core && first(core, n); return e ? e.textContent.trim() : '' };
-  return { title: cm('title'), author: cm('creator'), lang: cm('language') || lang, blocks, fmt: 'docx' };
+  return { title: cm('title'), author: cm('creator'), lang: cm('language') || lang, blocks, fmt: 'docx', load: src => z.read(src) };
 }
 
 /* ---------- ODT (LibreOffice / OpenDocument) ---------- */
@@ -198,10 +208,14 @@ async function odt(buf) {
       if (c.nodeType !== 1) continue;
       const l = c.localName;
       if (l === 'h' || l === 'p') {
-        const t = txt(c).trim(); if (!t) continue;
-        const b = { t };
-        if (l === 'h') b.h = Math.min(3, +(c.getAttribute('text:outline-level') || 1)); else if (k) b.k = k;
-        blocks.push(b);
+        const t = txt(c).trim();
+        const pics = IMG ? byName(c, 'image').map(e => hrefOf(e)).filter(h => h && !/^[a-z][\w+.-]*:/i.test(h)).map(h => ({ k: 'img', src: resolve('', h), t: '' })) : [];
+        if (t) {
+          const b = { t };
+          if (l === 'h') b.h = Math.min(3, +(c.getAttribute('text:outline-level') || 1)); else if (k) b.k = k;
+          blocks.push(b);
+        }
+        for (const x of pics) blocks.push(x);
       } else if (l === 'list-item') walk(c, 'li');
       else if (l !== 'tracked-changes' && l !== 'sequence-decls' && l !== 'variable-decls') walk(c, k);
     }
@@ -209,7 +223,7 @@ async function odt(buf) {
   walk(body, null);
   const md = xml(await z.text('meta.xml') || '<x/>');
   const mt = n => { const e = md && first(md, n); return e ? e.textContent.trim() : '' };
-  return { title: mt('title'), author: mt('initial-creator') || mt('creator'), lang: mt('language'), blocks, fmt: 'odt' };
+  return { title: mt('title'), author: mt('initial-creator') || mt('creator'), lang: mt('language'), blocks, fmt: 'odt', load: src => z.read(src) };
 }
 
 /* ---------- FB2 (FictionBook) ---------- */
@@ -233,13 +247,17 @@ async function fb2(buf, name) {
       else if (l === 'p' || l === 'subtitle' || l === 'text-author') para(c, l === 'subtitle' ? { h: 3 } : k ? { k } : null);
       else if (l === 'v') para(c, { k: 'q' });
       else if (l === 'epigraph' || l === 'cite' || l === 'poem' || l === 'stanza') walk(c, depth, 'q');
-      else if (l === 'empty-line' || l === 'image' || l === 'binary') continue;
+      else if (l === 'image') { const h = hrefOf(c); if (IMG && h.startsWith('#')) blocks.push({ k: 'img', src: h.slice(1), t: c.getAttribute('title') || c.getAttribute('alt') || '' }) }
+      else if (l === 'empty-line' || l === 'binary') continue;
       else walk(c, depth, k);
     }
   };
   const bodies = byName(d, 'body').filter(b => b.getAttribute('name') !== 'notes' && b.getAttribute('name') !== 'comments');
   for (const b of bodies) walk(b, 0, null);
-  return { title: g(ti, 'book-title'), author: au ? [g(au, 'first-name'), g(au, 'last-name')].filter(Boolean).join(' ') : '', lang: g(ti, 'lang'), blocks, ch, fmt: 'fb2' };
+  const bins = new Map();
+  if (IMG) for (const b of byName(d, 'binary')) if (/^image\//.test(b.getAttribute('content-type') || '')) bins.set(b.getAttribute('id'), b);
+  const load = id => { const b = bins.get(id); return b ? MRSLib.dataBytes('data:image/x;base64,' + b.textContent.replace(/\s+/g, '')) : null };
+  return { title: g(ti, 'book-title'), author: au ? [g(au, 'first-name'), g(au, 'last-name')].filter(Boolean).join(' ') : '', lang: g(ti, 'lang'), blocks, ch, fmt: 'fb2', load };
 }
 
 /* ---------- RTF ---------- */
@@ -348,12 +366,12 @@ function html(buf) {
     const a = new Readability(d.cloneNode(true), { charThreshold: 300 }).parse();
     const full = (d.body && d.body.textContent || '').replace(/\s+/g, ' ').length;
     if (a && a.content && a.textContent && a.textContent.replace(/\s+/g, ' ').length > Math.min(2000, full * 0.4)) {
-      blocks = B(new DOMParser().parseFromString(a.content, 'text/html').body);
+      blocks = B(new DOMParser().parseFromString(a.content, 'text/html').body, { img: IMG ? el => dataImg(el.getAttribute('src') || '') : null });
       title = a.title || title; author = a.byline || '';
     }
   } catch (e) { /* use the whole page */ }
-  if (blocks.length < 2 && d.body) blocks = B(d.body);
-  return { title, author, lang: d.documentElement.lang || '', blocks, fmt: 'html' };
+  if (blocks.length < 2 && d.body) blocks = B(d.body, { img: IMG ? el => dataImg(el.getAttribute('src') || '') : null });
+  return { title, author, lang: d.documentElement.lang || '', blocks, fmt: 'html', load: src => MRSLib.dataBytes(src) };
 }
 
 /* ---------- MOBI / AZW / AZW3 (Kindle, without DRM) ---------- */
@@ -392,11 +410,12 @@ function mobi(buf) {
   const comp = v.getUint16(r0), textRecs = v.getUint16(r0 + 8), enc = v.getUint16(r0 + 12);
   if (enc) throw Error('this book is protected with DRM and cannot be read');
   if (comp === 17480) throw Error('this Kindle book uses a compression that is not supported (HUFF/CDIC)');
-  let codec = 'windows-1252', flags = 0, title = '', author = '', lang = '';
+  let codec = 'windows-1252', flags = 0, title = '', author = '', lang = '', firstImg = 0;
   if (type === 'BOOKMOBI' && new TextDecoder('latin1').decode(u.subarray(r0 + 16, r0 + 20)) === 'MOBI') {
     const m = r0 + 16, hl = v.getUint32(m + 4);
     if (v.getUint32(m + 12) === 65001) codec = 'utf-8';
     if (hl >= 0xe4) flags = v.getUint16(m + 0xe2);
+    firstImg = v.getUint32(r0 + 108);
     const tOff = v.getUint32(r0 + 84), tLen = v.getUint32(r0 + 88);
     title = new TextDecoder(codec).decode(u.subarray(r0 + tOff, r0 + tOff + tLen));
     if (v.getUint32(m + 0x70) & 0x40) {   // EXTH metadata
@@ -421,8 +440,14 @@ function mobi(buf) {
   let p = 0; for (const x of parts) { all.set(x, p); p += x.length }
   const s = new TextDecoder(codec).decode(all);
   const d = new DOMParser().parseFromString(/<\w/.test(s.slice(0, 5000)) ? s : '<pre>' + s.replace(/[<&]/g, c => (c === '<' ? '&lt;' : '&amp;')) + '</pre>', 'text/html');
-  const blocks = /<\w/.test(s.slice(0, 5000)) ? B(d.body) : plain(s).blocks;
-  return { title, author, lang, blocks, fmt: 'mobi' };
+  /* Kindle images are records after the text: <img recindex="00012"> (MOBI) or src="kindle:embed:000C" (AZW3, base 32) */
+  const img = IMG && firstImg && firstImg < nrec ? el => {
+    const ri = el.getAttribute('recindex') || el.getAttribute('hirecindex'), m = /^kindle:embed:([0-9A-V]+)/i.exec(el.getAttribute('src') || '');
+    const n = ri ? parseInt(ri, 10) : m ? parseInt(m[1], 32) : 0;
+    return n > 0 && firstImg + n - 1 < nrec ? 'rec:' + (firstImg + n - 1) : null;
+  } : null;
+  const blocks = /<\w/.test(s.slice(0, 5000)) ? B(d.body, { img }) : plain(s).blocks;
+  return { title, author, lang, blocks, fmt: 'mobi', load: src => { const k = +src.slice(4); return k > 0 && k < nrec ? u.slice(off(k), recEnd(k)) : null } };
 }
 
 /* ---------- PDF (Mozilla's pdf.js, bundled) ---------- */
@@ -527,7 +552,8 @@ function sniff(u) {
   if (/\x00/.test(h.slice(0, 200)) && !/^\xff\xfe|^\xfe\xff/.test(h)) return 'bin';
   return '';
 }
-async function readFile(file) {
+async function readFile(file, opt) {
+  IMG = !!(opt && opt.images);
   const buf = await file.arrayBuffer(), u = new Uint8Array(buf), name = file.name || '';
   let kind = sniff(u) || (KINDS.find(([re]) => re.test(name)) || [])[1] || 'txt';
   if (kind === 'zip') kind = /\.fb2\.zip$/i.test(name) ? 'fb2' : (KINDS.find(([re]) => re.test(name)) || [])[1] || 'zip';
@@ -552,7 +578,9 @@ async function readFile(file) {
     const hs = []; r.blocks.forEach((b, i) => { if (b.h === top) hs.push({ t: b.t.slice(0, 200), i }) });
     r.ch = hs.length > 1 ? hs : [];
   }
-  if (!r.blocks.length) throw Error('no readable text found');
+  if (!r.blocks.some(b => b.k !== 'img')) throw Error('no readable text found');
+  if (IMG && r.load) await MRSLib.attachImages(r, r.load); else await MRSLib.dropImages(r);
+  delete r.load;
   return r;
 }
 globalThis.MRSImport = { readFile, ACCEPT };
