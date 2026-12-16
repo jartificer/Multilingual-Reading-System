@@ -10,7 +10,7 @@
     <header>
       <h1>Multilingual Reading System</h1>
       <nav id="nav">
-        <button data-v="practice" class="p">Practice</button><button data-v="words">Words</button
+        <button data-v="list">Reading list</button><button data-v="practice" class="p">Practice</button><button data-v="words">Words</button
         ><button data-v="settings">Settings</button><button data-v="dicts">Dictionaries</button
         ><button data-v="backup">Backup</button>
       </nav>
@@ -25,6 +25,22 @@
         </p>
         <button id="permok" class="p">Allow model downloads</button>
       </div>
+
+      <section id="v-list" hidden>
+        <div class="row">
+          <button id="lb" class="p">Add files…</button><input type="file" id="lf" multiple hidden />
+          <label>Language <select id="ll"></select></label>
+        </div>
+        <p class="mut small">
+          Books and documents: EPUB, PDF, Word (.docx), OpenDocument (.odt), FB2, RTF, Kindle MOBI/AZW3 without DRM, HTML,
+          Markdown and plain text. You can also drop files here. They are read in this browser and kept only here.<br />
+          Web articles: on the article, right-click the toolbar button and choose <i>Add this page to the reading list</i>
+          (or right-click the page), or press <i>Save to reading list</i> under 文A in reading mode. Select text first to
+          save only that part.
+        </p>
+        <div id="lp" class="mut small" hidden></div>
+        <div id="ldb"></div>
+      </section>
 
       <section id="v-practice">
         <div class="row"><label>Language <select id="pl"></select></label><span id="pc" class="mut"></span></div>
@@ -134,8 +150,9 @@
       <section id="v-backup" hidden>
         <h2>Export / import progress</h2>
         <p>
-          One file with your saved words and review schedule. Import it on another device to merge. Dictionaries are not
-          included; import them again there.
+          One file with your saved words, review schedule and reading list (with the text of each article and book, and
+          where you are in it). Import it on another device to merge. Dictionaries are not included; import them again
+          there.
         </p>
         <p class="row">
           <button id="kx" class="p">Export progress</button><button id="ki2">Import progress…</button
@@ -144,6 +161,10 @@
         <p id="km"></p>
       </section>
     </main>
+    <script src="library.js"></script>
+    <script src="blocks.js"></script>
+    <script src="lib/readability/Readability.js"></script>
+    <script src="importers.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

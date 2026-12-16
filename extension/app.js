@@ -56,11 +56,12 @@ const bl = l => (l == 'zh-TW' ? 'zh' : l),
       : /[฀-๿]/.test(t) ? 'th' : /[ऀ-ॿ]/.test(t) ? 'hi' : 'en';
 
 /* ---------- views ---------- */
-const VIEWS = ['practice', 'words', 'settings', 'dicts', 'backup'];
+const VIEWS = ['list', 'practice', 'words', 'settings', 'dicts', 'backup'];
 function show(v) {
   if (!VIEWS.includes(v)) v = 'practice';
   for (const k of VIEWS) $('#v-' + k).hidden = k != v;
   for (const b of $('#nav').children) b.className = b.dataset.v == v ? 'p' : '';
+  if (v == 'list') showList();
   if (v == 'practice') startPractice();
   if (v == 'words') wlist();
   if (v == 'dicts') listDicts();
@@ -846,19 +847,114 @@ function speak(t, l) {
 }
 
 
+/* ---------- reading list (library.js keeps it in IndexedDB; importers.js reads files) ---------- */
+const FMT = { web: 'Web', html: 'HTML', txt: 'Text', md: 'Markdown', epub: 'EPUB', pdf: 'PDF', docx: 'Word', odt: 'OpenDocument', fb2: 'FB2', rtf: 'RTF', mobi: 'Kindle', text: 'Text' };
+let LIST = [];
+const detectDoc = d =>
+  X.runtime.sendMessage({ type: 'detect', text: d.blocks.slice(0, 40).map(b => b.t).join(' ').slice(0, 3000), hint: d.lang || '' })
+    .then(l => MRSLib.langOf(l) || d.lang, () => d.lang || detect(d.blocks[0].t));
+async function showList() {
+  try {
+    LIST = await MRSLib.list();
+  } catch (e) {
+    $('#ldb').replaceChildren(E('p', 'mut', 'The reading list cannot be opened in this browser window (' + (e.message || e) + ').'));
+    return;
+  }
+  const sel = $('#ll'), langs = [...new Set(LIST.map(d => d.lang || ''))].sort((a, b) => lname(a).localeCompare(lname(b)));
+  const was = sel.value || S.ll || '';
+  sel.replaceChildren(E('option', '', 'All (' + LIST.length + ')'));
+  sel.firstChild.value = '';
+  for (const l of langs) {
+    const o = E('option', '', (l ? lname(l) : 'Unknown') + ' (' + LIST.filter(d => (d.lang || '') == l).length + ')');
+    o.value = l || '?';
+    sel.append(o);
+  }
+  sel.value = [...sel.options].some(o => o.value == was) ? was : '';
+  const want = sel.value, box = $('#ldb');
+  box.replaceChildren();
+  const items = LIST.filter(d => !want || (d.lang || '?') == want);
+  if (!items.length) box.append(E('p', 'mut', LIST.length ? 'Nothing in this language.' : 'Your reading list is empty.'));
+  for (const d of items) {
+    const r = E('div', 'li-row'), a = E('a', 'li-t', d.title), info = E('div', 'mut small');
+    a.href = 'reader.html?id=' + encodeURIComponent(d.id);
+    const src = d.url ? (() => { try { return new URL(d.url).hostname.replace(/^www\./, '') } catch { return '' } })() : d.file;
+    const pct = d.n > 1 && d.pos ? Math.round((d.pos / (d.n - 1)) * 100) : 0;
+    info.textContent = [FMT[d.fmt] || '', src, d.lang ? lname(d.lang).split(' – ')[0] : '', Math.max(1, Math.round(d.chars / 1500)) + ' min' + (d.chars > 90000 ? ' (' + Math.round(d.chars / 90000) + ' h)' : ''), pct ? pct + '% read' : '']
+      .filter(Boolean).join(' · ');
+    const x = E('button', '', '×');
+    x.title = 'Remove from the reading list';
+    x.setAttribute('aria-label', 'Remove ' + d.title);
+    x.onclick = () => {
+      if (x.dataset.sure) return MRSLib.remove(d.id).then(showList);
+      x.dataset.sure = '1';
+      x.textContent = 'Remove?';
+      setTimeout(() => { if (x.isConnected) { delete x.dataset.sure; x.textContent = '×' } }, 4000);
+    };
+    const body = E('div', 'li-b');
+    body.append(a, info);
+    if (pct) { const bar = E('div', 'li-p'); bar.style.setProperty('--p', pct + '%'); body.append(bar) }
+    r.append(body, x);
+    box.append(r);
+  }
+  /* items saved from web pages before their language was known */
+  for (const d of LIST.filter(d => !d.lang).slice(0, 5))
+    MRSLib.get(d.id).then(full => full && detectDoc(full)).then(l => { if (l) { d.lang = l; return MRSLib.update(d.id, { lang: l }).then(() => !$('#v-list').hidden && showList()) } }).catch(() => {});
+}
+$('#ll').onchange = e => { S.ll = e.target.value; save(); showList() };
+$('#lf').accept = MRSImport.ACCEPT;
+$('#lb').onclick = () => $('#lf').click();
+async function importFiles(files) {
+  const lp = $('#lp');
+  lp.hidden = false;
+  const done = [], bad = [];
+  for (const f of files) {
+    lp.textContent = 'Reading ' + f.name + '…';
+    try {
+      const r = await MRSImport.readFile(f);
+      const d = MRSLib.clean(Object.assign(r, { id: null, pos: 0, added: 0, opened: 0 }));
+      if (!d) throw Error('no readable text found');
+      d.lang = await detectDoc(d);
+      await MRSLib.add(d);
+      done.push(d);
+    } catch (e) {
+      bad.push(f.name + ': ' + String((e && e.message) || e));
+    }
+  }
+  lp.textContent = (done.length ? 'Added: ' + done.map(d => d.title).join(', ') + '.' : '') + (bad.length ? ' Could not add ' + bad.join('; ') + '.' : '');
+  if (S.ll && done.length && !done.some(d => d.lang == S.ll)) { S.ll = ''; $('#ll').value = ''; save() }
+  showList();
+}
+$('#lf').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importFiles(f) };
+const vl = $('#v-list');
+vl.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); vl.classList.add('drop') } });
+vl.addEventListener('dragleave', e => { if (e.target === vl) vl.classList.remove('drop') });
+vl.addEventListener('drop', e => { e.preventDefault(); vl.classList.remove('drop'); const f = [...e.dataTransfer.files]; if (f.length) importFiles(f) });
+/* the reading list of versions before 2.4.0 (articles only; their YouTube items can no longer be opened) */
+(async () => {
+  if (localStorage.getItem('pr_lm')) return;
+  let old = [];
+  try { old = JSON.parse(localStorage.getItem('pr_l') || '[]') } catch {}
+  for (const o of Array.isArray(old) ? old : []) {
+    if (!o || o.type == 'v') continue;
+    const d = MRSLib.clean({ ...o, id: null, fmt: o.url && /^https?:/.test(o.url) ? 'web' : 'text', added: typeof o.id == 'number' ? o.id : 0 });
+    if (d) await MRSLib.add(d).catch(() => {});
+  }
+  localStorage.setItem('pr_lm', '1');
+  if (!$('#v-list').hidden) showList();
+})();
+
 /* ---------- export / import progress ---------- */
-$('#kx').onclick = () => {
+$('#kx').onclick = async () => {
   loadWords();
-  const out = { app: globalThis.__mrsApp || 'polyglot-reader', v: 1, at: Date.now(), words: WORDS };
-  try {   // reading list saved by earlier versions (which had a reader view): kept in backups so it isn't lost
-    const lib = JSON.parse(localStorage.getItem('pr_l') || '[]');
-    if (Array.isArray(lib) && lib.length) out.lib = lib;
+  const out = { app: globalThis.__mrsApp || 'polyglot-reader', v: 1, at: Date.now(), words: WORDS, lib: [] };
+  try {
+    for (const m of await MRSLib.list()) { const d = await MRSLib.get(m.id); if (d) out.lib.push(d) }
   } catch {}
   const a = E('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
   a.download = 'multilingual-reading-progress-' + new Date().toISOString().slice(0, 10) + '.json';
   a.click();
-  $('#km').textContent = `Exported ${WORDS.length} words.`;
+  $('#km').textContent = `Exported ${WORDS.length} words and ${out.lib.length} reading-list items.`;
 };
 $('#ki2').onclick = () => $('#ki').click();
 const okLang = c => typeof c == 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(c),
@@ -915,7 +1011,17 @@ $('#ki').onchange = async e => {
     }
     saveW();
     count();
-    $('#km').textContent = `Imported ${nw} new words (existing ones were merged).` + (bad ? ` Skipped ${bad} invalid entries.` : '');
+    /* reading list: same web address or same file = same item (keeps the further reading position) */
+    let nl = 0, badL = 0;
+    const have = await MRSLib.list().catch(() => []);
+    for (const x of Array.isArray(o.lib) ? o.lib : []) {
+      if (x && x.type == 'v') continue;   // YouTube items from versions before 2.4.0
+      const d = MRSLib.clean({ ...x, id: null, fmt: x && x.fmt ? x.fmt : x && x.url ? 'web' : 'text' });
+      if (!d) { badL++; continue }
+      if (!have.some(m => (d.url && m.url == d.url) || (d.file && m.file == d.file && m.chars == d.chars))) nl++;
+      await MRSLib.add(d);
+    }
+    $('#km').textContent = `Imported ${nw} new words and ${nl} new reading-list items (existing ones were merged).` + (bad + badL ? ` Skipped ${bad + badL} invalid entries.` : '');
   } catch {
     $('#km').textContent = 'That is not a Multilingual Reading System progress file.';
   }

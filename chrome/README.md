@@ -15,7 +15,7 @@ Chrome needs differently:
 | `manifest.json` | Manifest V3: permissions, service worker, PNG icons |
 | `sw.js` | Service worker: toolbar button, context menus, opening the practice page, message routing. Chrome's replacement for `background.js`. |
 | `offscreen.html`, `offscreen.js` | A hidden page that runs the shared `bg-engine.js` and `bg-core.js` (on-device translation, reading aids, dictionaries, saved words). A Chrome service worker can't start Web Workers or use localStorage, so these live here instead. |
-| `compat.js` | Gives the shared scripts (`overlay.js`, `app.js`) the `browser` object they expect, and labels backups `multilingual-reading-system` |
+| `compat.js` | Gives the shared scripts (`overlay.js`, `app.js`, `reader.js`) the `browser` object they expect, and labels backups `multilingual-reading-system` |
 | `icons/` | PNG icons (Chrome does not accept SVG icons) |
 | `build.py` | Copies the shared files from `../extension`, adds the files above, and makes the package |
 

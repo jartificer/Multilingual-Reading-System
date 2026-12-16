@@ -640,9 +640,18 @@ function buildSheet() {
     sel('Read aloud', PMODES, pmode(), v => setSetting({ pm: v })),
     sel('Voice', voiceOpts(), S.tts || 'auto', v => setSetting({ tts: v })),
   );
-  const row = E('div', 'pr-row'), pr = E('button', 'p', 'Practice flashcards'), more = E('button', null, 'More settings');
-  pr.onclick = () => send('openApp', { view: 'practice' }); more.onclick = () => send('openApp', { view: 'settings' });
-  row.append(pr, more); sheet.append(row);
+  const row = E('div', 'pr-row'), pr = E('button', 'p', 'Practice flashcards'), more = E('button', null, 'More settings'), list = E('button', null, 'Reading list');
+  pr.onclick = () => send('openApp', { view: 'practice' }); more.onclick = () => send('openApp', { view: 'settings' }); list.onclick = () => send('openApp', { view: 'list' });
+  if (/^https?:$/.test(location.protocol)) {   // web pages: keep this article (or the selected text) in the reading list
+    const add = E('button', null, 'Save to reading list');
+    add.onclick = () => {
+      add.disabled = true; sheet.hidden = true;
+      send('savePage').then(r => toast((r && r.part ? 'The selected text was' : '“' + ((r && r.title) || 'This page') + '” was') + (r && r.replaced ? ' updated in' : ' added to') + ' your reading list.', 5000, ['Open list', () => send('openApp', { view: 'list' })]),
+        e => toast('Could not save this page: ' + ((e && e.message) || e), 6000)).finally(() => { add.disabled = false });
+    };
+    row.append(add);
+  }
+  row.append(list, pr, more); sheet.append(row);
 }
 function buildUI() {
   document.querySelectorAll('pr-ui').forEach(e => e.remove());
@@ -669,6 +678,8 @@ function isDark() {
   return matchMedia('(prefers-color-scheme: dark)').matches;
 }
 async function detectPage() {
+  /* the reading list's reader: the language was found from the whole book or article when it was added */
+  if (location.href.startsWith(X.runtime.getURL('reader.html')) && document.documentElement.lang) return document.documentElement.lang;
   const t = (document.querySelector('article,main,[role=main]') || document.body).innerText || '';
   return send('detect', { text: t.slice(0, 3000), hint: document.documentElement.lang }).catch(() => 'en');
 }
