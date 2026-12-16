@@ -46,7 +46,7 @@ Available for **Firefox** (desktop and Android) and **Chrome**, Brave, Edge and 
    read-aloud and voice.
 3. For flashcards, saved words, dictionaries and backup, right-click the toolbar button and choose
    *Practice flashcards* or *Settings and dictionaries* (also the extension's Options page).
-4. To keep an article for later, right-click the toolbar button (or the page) and choose *Add this page to the reading
+4. To keep an article for later, right-click the toolbar button and choose *Add this page to the reading
    list*, or press *Save to reading list* under 文A in reading mode (this also works on Android). Select text first to
    keep only that part. Books and documents: *Reading list* → *Add files…* (or drop files on it).
 
@@ -66,7 +66,7 @@ until that page reloads.
 | `activeTab` | both | Turns reading mode on in the tab where you click the toolbar button, and only there. |
 | `scripting` | Chrome | Injects the reading-mode script into that tab when you click the button (together with `activeTab`). |
 | `storage`, `unlimitedStorage` | both | Keeps settings, saved words, the practice schedule, imported dictionaries and downloaded language models (20-40 MB per language pair) on your device. |
-| `contextMenus` | both | Adds *Add this page to the reading list*, *Reading list*, *Practice flashcards* and *Settings and dictionaries* to the toolbar button's right-click menu, and *Add to the reading list* to the page's. Choosing *Add* gives the extension access to that tab once (activeTab), to read the article. |
+| `contextMenus` | both | Adds *Add this page to the reading list*, *Reading list*, *Practice flashcards* and *Settings and dictionaries* to the toolbar button's right-click menu (nothing is added to the page's own menu). Choosing *Add* gives the extension access to that tab once (activeTab), to read the article. |
 | `offscreen` | Chrome | Runs the translation engine in a hidden page, because a Chrome service worker can't start Web Workers. |
 | `firefox.settings.services.mozilla.com`, `firefox-settings-attachments.cdn.mozilla.net` | Firefox | Download Mozilla's language models. |
 | `storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/*` | Chrome, optional | Mozilla's public model storage. Asked for once on the settings page, used only to download language models. |

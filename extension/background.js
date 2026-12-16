@@ -57,11 +57,10 @@ if (X.contextMenus) {
       X.contextMenus.create({ id: 'list', title: 'Reading list', contexts: ['browser_action'] });
       X.contextMenus.create({ id: 'practice', title: 'Practice flashcards', contexts: ['browser_action'] });
       X.contextMenus.create({ id: 'settings', title: 'Settings and dictionaries', contexts: ['browser_action'] });
-      X.contextMenus.create({ id: 'savePage', title: 'Add to the reading list', contexts: ['page', 'selection'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
     });
   });
   X.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId === 'save' || info.menuItemId === 'savePage') return saveTab(tab).catch(() => tab && flash(tab.id, '!'));
+    if (info.menuItemId === 'save') return saveTab(tab).catch(() => tab && flash(tab.id, '!'));
     openApp(info.menuItemId);
   });
 }

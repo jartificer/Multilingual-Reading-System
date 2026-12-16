@@ -77,11 +77,10 @@ C.runtime.onInstalled.addListener(() => {
     C.contextMenus.create({ id: 'list', title: 'Reading list', contexts: ['action'] });
     C.contextMenus.create({ id: 'practice', title: 'Practice flashcards', contexts: ['action'] });
     C.contextMenus.create({ id: 'settings', title: 'Settings and dictionaries', contexts: ['action'] });
-    C.contextMenus.create({ id: 'savePage', title: 'Add to the reading list', contexts: ['page', 'selection'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
   });
 });
 C.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'save' || info.menuItemId === 'savePage') return saveTab(tab).catch(() => tab && flash(tab.id, '!'));
+  if (info.menuItemId === 'save') return saveTab(tab).catch(() => tab && flash(tab.id, '!'));
   openApp(info.menuItemId);
 });
 

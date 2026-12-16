@@ -8,7 +8,7 @@ about you.
 
 **What the extension can see.** The extension reads a web page only after you click its toolbar button in that tab,
 and only until the page reloads or closes. It does not see your other tabs, your browsing history or any page you have
-not activated it on. When you choose *Add to the reading list* (from a right-click menu or the reading-mode panel),
+not activated it on. When you choose *Add this page to the reading list* (from the toolbar button's right-click menu) or *Save to reading list* (in the reading-mode panel),
 it reads that page's article text once and keeps a copy for you. If you switched on *Import images*, it also
 downloads the article's pictures from that site at that moment (as the page itself would, usually from the browser's
 cache), so that reading the saved copy later never contacts the site.
