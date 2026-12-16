@@ -51,13 +51,13 @@ function flash(tabId, text) {
 }
 
 if (X.contextMenus) {
-  X.runtime.onInstalled.addListener(() => {
-    X.contextMenus.removeAll().then(() => {
-      X.contextMenus.create({ id: 'save', title: 'Add this page to the reading list', contexts: ['browser_action'] });
-      X.contextMenus.create({ id: 'list', title: 'Reading list', contexts: ['browser_action'] });
-      X.contextMenus.create({ id: 'practice', title: 'Practice flashcards', contexts: ['browser_action'] });
-      X.contextMenus.create({ id: 'settings', title: 'Settings and dictionaries', contexts: ['browser_action'] });
-    });
+  // Firefox does not keep an extension's menu items across browser restarts, so they are
+  // created every time the background page starts, not only on install.
+  X.contextMenus.removeAll().then(() => {
+    X.contextMenus.create({ id: 'save', title: 'Add this page to the reading list', contexts: ['browser_action'] });
+    X.contextMenus.create({ id: 'list', title: 'Reading list', contexts: ['browser_action'] });
+    X.contextMenus.create({ id: 'practice', title: 'Practice flashcards', contexts: ['browser_action'] });
+    X.contextMenus.create({ id: 'settings', title: 'Settings and dictionaries', contexts: ['browser_action'] });
   });
   X.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === 'save') return saveTab(tab).catch(() => tab && flash(tab.id, '!'));
